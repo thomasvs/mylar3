@@ -28,7 +28,9 @@ class CurrentSearcher():
         logger.info('[SEARCH] Running Search for Wanted.')
         helpers.job_management(write=True, job='Auto-Search', current_run=helpers.utctimestamp(), status='Running')
         mylar.SEARCH_STATUS = 'Running'
-        mylar.search.searchforissue()
-        helpers.job_management(write=True, job='Auto-Search', last_run_completed=helpers.utctimestamp(), status='Waiting')
-        #mylar.SEARCH_STATUS = 'Waiting'
+        try:
+            mylar.search.searchforissue()
+        finally:
+            helpers.job_management(write=True, job='Auto-Search', last_run_completed=helpers.utctimestamp(), status='Waiting')
+            mylar.SEARCH_STATUS = 'Waiting'
         #mylar.SCHED_SEARCH_LAST = helpers.now()

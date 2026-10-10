@@ -1539,11 +1539,16 @@ def verification(verified_matches, is_info):
 
 def searchforissue(issueid=None, new=False, rsschecker=None, manual=False):
     if rsschecker == 'yes':
+        wait_loops = 0
         while mylar.SEARCHLOCK is True:
-           # logger.info(
-           #     'A search is currently in progress....queueing this up again to try'
-           #     ' in a bit.'
-           # )
+            wait_loops += 1
+            if wait_loops > 120:
+                logger.warn(
+                    'SEARCHLOCK held for over 10 minutes; force-releasing stale'
+                    ' SEARCHLOCK to prevent RSS/search deadlock.'
+                )
+                mylar.SEARCHLOCK = False
+                break
             time.sleep(5)
 
     if mylar.SEARCHLOCK is True:
@@ -1592,103 +1597,158 @@ def searchforissue(issueid=None, new=False, rsschecker=None, manual=False):
         )
     ):
         if not issueid or rsschecker:
+            try:
+                if rsschecker:
+                    logger.info(
+                        'Initiating RSS Search Scan at the scheduled interval of %s minutes'
+                        % mylar.CONFIG.RSS_CHECKINTERVAL
+                    )
+                    mylar.SEARCHLOCK = True
+                else:
+                    logger.info('Initiating check to add Wanted items to Search Queue....')
 
-            if rsschecker:
-                logger.info(
-                    'Initiating RSS Search Scan at the scheduled interval of %s minutes'
-                    % mylar.CONFIG.RSS_CHECKINTERVAL
-                )
-                mylar.SEARCHLOCK = True
-            else:
-                logger.info('Initiating check to add Wanted items to Search Queue....')
+                myDB = db.DBConnection()
 
-            myDB = db.DBConnection()
+                stloop = 2  # 3 levels - one for issues, one for storyarcs, one  for annuals
+                results = []
+                search_skip = {}
 
-            stloop = 2  # 3 levels - one for issues, one for storyarcs, one  for annuals
-            results = []
-            search_skip = {}
-
-            if mylar.CONFIG.ANNUALS_ON:
-                stloop += 1
-            while stloop > 0:
-                if stloop == 1:
-                    if (
-                        mylar.CONFIG.FAILED_DOWNLOAD_HANDLING
-                        and mylar.CONFIG.FAILED_AUTO
-                    ):
-                        issues_1 = myDB.select(
-                            "SELECT * from issues WHERE Status='Wanted' OR"
-                            " Status='Failed'"
-                        )
-                    else:
-                        issues_1 = myDB.select(
-                            "SELECT * from issues WHERE Status='Wanted'"
-                        )
-                    for iss in issues_1:
-                        checkit = searchforissue_checker(
-                            iss['IssueID'],
-                            iss['ReleaseDate'],
-                            iss['IssueDate'],
-                            iss['DigitalDate'],
-                            {'ComicName': iss['ComicName'],
-                             'Issue_Number': iss['Issue_Number'],
-                             'ComicID': iss['ComicID']
-                            }
-                        )
-                        if checkit['status'] is True:
-                            if not any(r['IssueID'] == iss['IssueID'] for r in results):
-
-                                results.append(
-                                    {
-                                        'ComicID': iss['ComicID'],
-                                        'IssueID': iss['IssueID'],
-                                        'Issue_Number': iss['Issue_Number'],
-                                        'IssueDate': iss['IssueDate'],
-                                        'StoreDate': iss['ReleaseDate'],
-                                        'DigitalDate': iss['DigitalDate'],
-                                        'SARC': None,
-                                        'StoryArcID': None,
-                                        'IssueArcID': None,
-                                        'mode': 'want',
-                                        'DateAdded': iss['DateAdded'],
-                                        'ComicName': iss['ComicName'],
-                                    }
-                                )
-                        else:
-                            issueline = iss['Issue_Number']
-                            schk = False
-                            for s in search_skip:
-                                if s == iss['ComicID']:
-                                    search_skip[iss['ComicID']].update({'issue': iss['Issue_Number'], 'reason': checkit['reason']})
-                                    schk = True
-                                    break
-                            if schk is False:
-                                search_skip[iss['ComicID']] = {'Issue_Number': [iss['Issue_Number']],
-                                                               'ComicName': iss['ComicName']}
-
-                elif stloop == 2:
-                    if mylar.CONFIG.SEARCH_STORYARCS is True or rsschecker:
+                if mylar.CONFIG.ANNUALS_ON:
+                    stloop += 1
+                while stloop > 0:
+                    if stloop == 1:
                         if (
                             mylar.CONFIG.FAILED_DOWNLOAD_HANDLING
                             and mylar.CONFIG.FAILED_AUTO
                         ):
-                            issues_2 = myDB.select(
-                                "SELECT * from storyarcs WHERE Status='Wanted' OR" 
+                            issues_1 = myDB.select(
+                                "SELECT * from issues WHERE Status='Wanted' OR"
                                 " Status='Failed'"
                             )
                         else:
-                            issues_2 = myDB.select(
-                                "SELECT * from storyarcs WHERE Status='Wanted'"
+                            issues_1 = myDB.select(
+                                "SELECT * from issues WHERE Status='Wanted'"
                             )
-                        cnt = 0
-                        for iss in issues_2:
+                        for iss in issues_1:
                             checkit = searchforissue_checker(
                                 iss['IssueID'],
                                 iss['ReleaseDate'],
                                 iss['IssueDate'],
                                 iss['DigitalDate'],
                                 {'ComicName': iss['ComicName'],
-                                 'Issue_Number': iss['IssueNumber'],
+                                 'Issue_Number': iss['Issue_Number'],
+                                 'ComicID': iss['ComicID']
+                                }
+                            )
+                            if checkit['status'] is True:
+                                if not any(r['IssueID'] == iss['IssueID'] for r in results):
+
+                                    results.append(
+                                        {
+                                            'ComicID': iss['ComicID'],
+                                            'IssueID': iss['IssueID'],
+                                            'Issue_Number': iss['Issue_Number'],
+                                            'IssueDate': iss['IssueDate'],
+                                            'StoreDate': iss['ReleaseDate'],
+                                            'DigitalDate': iss['DigitalDate'],
+                                            'SARC': None,
+                                            'StoryArcID': None,
+                                            'IssueArcID': None,
+                                            'mode': 'want',
+                                            'DateAdded': iss['DateAdded'],
+                                            'ComicName': iss['ComicName'],
+                                        }
+                                    )
+                            else:
+                                issueline = iss['Issue_Number']
+                                schk = False
+                                for s in search_skip:
+                                    if s == iss['ComicID']:
+                                        search_skip[iss['ComicID']].update({'issue': iss['Issue_Number'], 'reason': checkit['reason']})
+                                        schk = True
+                                        break
+                                if schk is False:
+                                    search_skip[iss['ComicID']] = {'Issue_Number': [iss['Issue_Number']],
+                                                                   'ComicName': iss['ComicName']}
+
+                    elif stloop == 2:
+                        if mylar.CONFIG.SEARCH_STORYARCS is True or rsschecker:
+                            if (
+                                mylar.CONFIG.FAILED_DOWNLOAD_HANDLING
+                                and mylar.CONFIG.FAILED_AUTO
+                            ):
+                                issues_2 = myDB.select(
+                                    "SELECT * from storyarcs WHERE Status='Wanted' OR" 
+                                    " Status='Failed'"
+                                )
+                            else:
+                                issues_2 = myDB.select(
+                                    "SELECT * from storyarcs WHERE Status='Wanted'"
+                                )
+                            cnt = 0
+                            for iss in issues_2:
+                                checkit = searchforissue_checker(
+                                    iss['IssueID'],
+                                    iss['ReleaseDate'],
+                                    iss['IssueDate'],
+                                    iss['DigitalDate'],
+                                    {'ComicName': iss['ComicName'],
+                                     'Issue_Number': iss['IssueNumber'],
+                                     'ComicID': iss['ComicID']
+                                    }
+                                )
+                                if checkit['status'] is True:
+                                    if not any(r['IssueID'] == iss['IssueID'] for r in results):
+                                        results.append(
+                                            {
+                                                'ComicID': iss['ComicID'],
+                                                'IssueID': iss['IssueID'],
+                                                'Issue_Number': iss['IssueNumber'],
+                                                'IssueDate': iss['IssueDate'],
+                                                'StoreDate': iss['ReleaseDate'],
+                                                'DigitalDate': iss['DigitalDate'],
+                                                'SARC': iss['StoryArc'],
+                                                'StoryArcID': iss['StoryArcID'],
+                                                'IssueArcID': iss['IssueArcID'],
+                                                'mode': 'story_arc',
+                                                'DateAdded': iss['DateAdded'],
+                                                'ComicName': iss['ComicName'],
+                                            }
+                                        )
+                                    cnt += 1
+                                else:
+                                    issueline = iss['IssueNumber']
+                                    schk = False
+                                    for s in search_skip:
+                                        if s == iss['ComicID']:
+                                            search_skip[iss['ComicID']].update({'issue': iss['IssueNumber'], 'reason': checkit['reason']})
+                                            schk = True
+                                            break
+                                    if schk is False:
+                                        search_skip[iss['ComicID']] = {'Issue_Number': [iss['IssueNumber']],
+                                                                       'ComicName': iss['ComicName']}
+
+                            logger.info('Issues that belong to part of a Story Arc to be searched for : %s' % cnt)
+                    elif stloop == 3:
+                        if (
+                            mylar.CONFIG.FAILED_DOWNLOAD_HANDLING
+                            and mylar.CONFIG.FAILED_AUTO
+                        ):
+                            issues_3 = myDB.select(
+                                "SELECT * from annuals WHERE Status IN ('Wanted', 'Failed') AND NOT Deleted"
+                            )
+                        else:
+                            issues_3 = myDB.select(
+                                "SELECT * from annuals WHERE Status='Wanted' AND NOT Deleted"
+                            )
+                        for iss in issues_3:
+                            checkit = searchforissue_checker(
+                                iss['IssueID'],
+                                iss['ReleaseDate'],
+                                iss['IssueDate'],
+                                iss['DigitalDate'],
+                                {'ComicName': iss['ComicName'],
+                                 'Issue_Number': iss['Issue_Number'],
                                  'ComicID': iss['ComicID']
                                 }
                             )
@@ -1698,112 +1758,70 @@ def searchforissue(issueid=None, new=False, rsschecker=None, manual=False):
                                         {
                                             'ComicID': iss['ComicID'],
                                             'IssueID': iss['IssueID'],
-                                            'Issue_Number': iss['IssueNumber'],
+                                            'Issue_Number': iss['Issue_Number'],
                                             'IssueDate': iss['IssueDate'],
                                             'StoreDate': iss['ReleaseDate'],
                                             'DigitalDate': iss['DigitalDate'],
-                                            'SARC': iss['StoryArc'],
-                                            'StoryArcID': iss['StoryArcID'],
-                                            'IssueArcID': iss['IssueArcID'],
-                                            'mode': 'story_arc',
+                                            'SARC': None,
+                                            'StoryArcID': None,
+                                            'IssueArcID': None,
+                                            'mode': 'want_ann',
                                             'DateAdded': iss['DateAdded'],
-                                            'ComicName': iss['ComicName'],
+                                            'ComicName': iss['ReleaseComicName'],
                                         }
                                     )
-                                cnt += 1
                             else:
-                                issueline = iss['IssueNumber']
+                                issueline = iss['Issue_Number']
                                 schk = False
                                 for s in search_skip:
                                     if s == iss['ComicID']:
-                                        search_skip[iss['ComicID']].update({'issue': iss['IssueNumber'], 'reason': checkit['reason']})
+                                        search_skip[iss['ComicID']].update({'issue': iss['Issue_Number'], 'reason': checkit['reason']})
                                         schk = True
                                         break
                                 if schk is False:
-                                    search_skip[iss['ComicID']] = {'Issue_Number': [iss['IssueNumber']],
+                                    search_skip[iss['ComicID']] = {'Issue_Number': [iss['Issue_Number']],
                                                                    'ComicName': iss['ComicName']}
 
-                        logger.info('Issues that belong to part of a Story Arc to be searched for : %s' % cnt)
-                elif stloop == 3:
-                    if (
-                        mylar.CONFIG.FAILED_DOWNLOAD_HANDLING
-                        and mylar.CONFIG.FAILED_AUTO
-                    ):
-                        issues_3 = myDB.select(
-                            "SELECT * from annuals WHERE Status IN ('Wanted', 'Failed') AND NOT Deleted"
-                        )
-                    else:
-                        issues_3 = myDB.select(
-                            "SELECT * from annuals WHERE Status='Wanted' AND NOT Deleted"
-                        )
-                    for iss in issues_3:
-                        checkit = searchforissue_checker(
-                            iss['IssueID'],
-                            iss['ReleaseDate'],
-                            iss['IssueDate'],
-                            iss['DigitalDate'],
-                            {'ComicName': iss['ComicName'],
-                             'Issue_Number': iss['Issue_Number'],
-                             'ComicID': iss['ComicID']
-                            }
-                        )
-                        if checkit['status'] is True:
-                            if not any(r['IssueID'] == iss['IssueID'] for r in results):
-                                results.append(
-                                    {
-                                        'ComicID': iss['ComicID'],
-                                        'IssueID': iss['IssueID'],
-                                        'Issue_Number': iss['Issue_Number'],
-                                        'IssueDate': iss['IssueDate'],
-                                        'StoreDate': iss['ReleaseDate'],
-                                        'DigitalDate': iss['DigitalDate'],
-                                        'SARC': None,
-                                        'StoryArcID': None,
-                                        'IssueArcID': None,
-                                        'mode': 'want_ann',
-                                        'DateAdded': iss['DateAdded'],
-                                        'ComicName': iss['ReleaseComicName'],
-                                    }
-                                )
-                        else:
-                            issueline = iss['Issue_Number']
-                            schk = False
-                            for s in search_skip:
-                                if s == iss['ComicID']:
-                                    search_skip[iss['ComicID']].update({'issue': iss['Issue_Number'], 'reason': checkit['reason']})
-                                    schk = True
-                                    break
-                            if schk is False:
-                                search_skip[iss['ComicID']] = {'Issue_Number': [iss['Issue_Number']],
-                                                               'ComicName': iss['ComicName']}
+                    stloop -= 1
 
-                stloop -= 1
+                # to-do: re-order the results list so it's most recent to least recent.
+                rss_queue = []
+                if len(search_skip) > 0:
+                    logger.info(
+                        'The following series have been skipped due to either being'
+                        ' already in a Downloaded/Snatched status or having Invalid'
+                        ' Date-data in the database: %s' % (search_skip)
+                    )
 
-            # to-do: re-order the results list so it's most recent to least recent.
-            rss_queue = []
-            if len(search_skip) > 0:
-                logger.info(
-                    'The following series have been skipped due to either being'
-                    ' already in a Downloaded/Snatched status or having Invalid'
-                    ' Date-data in the database: %s' % (search_skip)
-                )
+                for result in sorted(results, key=lambda r: r.get('StoreDate') or '', reverse=True):
+                    comicname = result.get('ComicName')
+                    SeriesYear = None
+                    booktype = None
+                    smode = result.get('mode')
 
-            for result in sorted(results, key=itemgetter('StoreDate'), reverse=True):
-
-                try:
-                    OneOff = False
-                    storyarc_watchlist = False
-                    comic = myDB.selectone(
-                        "SELECT * from comics WHERE ComicID=? AND ComicName != 'None'",
-                        [result['ComicID']],
-                    ).fetchone()
-                    if all([comic is None, result['mode'] == 'story_arc']):
+                    try:
+                        OneOff = False
+                        storyarc_watchlist = False
                         comic = myDB.selectone(
-                            "SELECT * from storyarcs WHERE StoryArcID=? AND"
-                            " IssueArcID=?",
-                            [result['StoryArcID'], result['IssueArcID']],
+                            "SELECT * from comics WHERE ComicID=? AND ComicName != 'None'",
+                            [result['ComicID']],
                         ).fetchone()
-                        if comic is None:
+                        if all([comic is None, result['mode'] == 'story_arc']):
+                            comic = myDB.selectone(
+                                "SELECT * from storyarcs WHERE StoryArcID=? AND"
+                                " IssueArcID=?",
+                                [result['StoryArcID'], result['IssueArcID']],
+                            ).fetchone()
+                            if comic is None:
+                                logger.fdebug(
+                                    '%s has no associated comic information in the Arc.'
+                                    ' Skipping searching for this series.'
+                                    % result['ComicID']
+                                )
+                                continue
+                            else:
+                                OneOff = True
+                        elif comic is None:
                             logger.fdebug(
                                 '%s has no associated comic information in the Arc.'
                                 ' Skipping searching for this series.'
@@ -1811,485 +1829,393 @@ def searchforissue(issueid=None, new=False, rsschecker=None, manual=False):
                             )
                             continue
                         else:
-                            OneOff = True
-                    elif comic is None:
-                        logger.fdebug(
-                            '%s has no associated comic information in the Arc.'
-                            ' Skipping searching for this series.'
-                            % result['ComicID']
-                        )
-                        continue
-                    else:
-                        storyarc_watchlist = True
-                    if (
-                        result['StoreDate'] == '0000-00-00'
-                        or result['StoreDate'] is None
-                    ):
+                            storyarc_watchlist = True
                         if (
-                            any(
-                                [
-                                    result['IssueDate'] is None,
-                                    result['IssueDate'] == '0000-00-00',
-                                ]
-                            )
-                            and result['DigitalDate'] == '0000-00-00'
+                            result['StoreDate'] == '0000-00-00'
+                            or result['StoreDate'] is None
                         ):
+                            if (
+                                any(
+                                    [
+                                        result['IssueDate'] is None,
+                                        result['IssueDate'] == '0000-00-00',
+                                    ]
+                                )
+                                and result['DigitalDate'] == '0000-00-00'
+                            ):
+                                logger.fdebug(
+                                    'ComicID: %s has invalid Date data. Skipping searching'
+                                    ' for this series.'
+                                    % result['ComicID']
+                                )
+                                continue
+
+                        foundNZB = "none"
+                        AllowPacks = False
+                        if result['mode'] == 'want_ann' or 'annual' in result['ComicName']:
+                            comicname = result['ComicName']
+                        else:
+                            comicname = comic['ComicName']
+                        if all(
+                            [result['mode'] == 'story_arc', storyarc_watchlist is False]
+                        ):
+                            Comicname_filesafe = helpers.filesafe(comicname)
+                            SeriesYear = comic['SeriesYear']
+                            Publisher = comic['Publisher']
+                            AlternateSearch = None
+                            UseFuzzy = None
+                            ComicVersion = comic['Volume']
+                            TorrentID_32p = None
+                            booktype = comic['Type']
+                            ignore_booktype = False
+                        else:
+                            Comicname_filesafe = comic['ComicName_Filesafe']
+                            SeriesYear = comic['ComicYear']
+                            Publisher = comic['ComicPublisher']
+                            AlternateSearch = comic['AlternateSearch']
+                            UseFuzzy = comic['UseFuzzy']
+                            ComicVersion = comic['ComicVersion']
+                            TorrentID_32p = comic['TorrentID_32P']
+                            booktype = comic['Type']
+                            if (
+                                comic['Corrected_Type'] is not None
+                                and comic['Type'] != comic['Corrected_Type']
+                            ):
+                                booktype = comic['Corrected_Type']
+                            ignore_booktype = bool(comic['IgnoreType'])
+                            if any([comic['AllowPacks'] == 1, comic['AllowPacks'] == '1']):
+                                AllowPacks = True
+
+                        IssueDate = result['IssueDate']
+                        StoreDate = result['StoreDate']
+                        DigitalDate = result['DigitalDate']
+
+                        if result['IssueDate'] is None:
+                            ComicYear = SeriesYear
+                        else:
+                            ComicYear = str(result['IssueDate'])[:4]
+
+                        if result['DateAdded'] is None:
+                            DA = datetime.datetime.today()
+                            DateAdded = DA.strftime('%Y-%m-%d')
+                            if result['mode'] == 'want':
+                                table = 'issues'
+                            elif result['mode'] == 'want_ann':
+                                table = 'annuals'
+                            elif result['mode'] == 'story_arc':
+                                table = 'storyarcs'
+                            else:
+                                table = None
+                                # not writing to the table here will mean the Tier won't
+                                # get changed
+                                logger.warn(
+                                    '[SEARCH-ERROR] Error while trying to write DateAdded'
+                                    ' value to non-existant table due to given search mode'
+                                    ' of %s' % result['mode']
+                                )
+                            if table is not None:
+                                logger.fdebug(
+                                    '%s #%s did not have a DateAdded recorded, setting it'
+                                    ' : %s'
+                                    % (
+                                        comicname,
+                                        result['Issue_Number'],
+                                        DateAdded,
+                                    )
+                                )
+                                myDB.upsert(
+                                    table,
+                                    {'DateAdded': DateAdded},
+                                    {'IssueID': result['IssueID']},
+                                )
+
+                        else:
+                            DateAdded = result['DateAdded']
+
+                        if rsschecker is None and DateAdded >= mylar.SEARCH_TIER_DATE:
                             logger.fdebug(
-                                'ComicID: %s has invalid Date data. Skipping searching'
-                                ' for this series.'
-                                % result['ComicID']
+                                '[TIER1] Adding: %s #%s [ComicID:%s / IssueiD: %s][ %s >= %s]'
+                                % (comicname, result['Issue_Number'], result['ComicID'], result['IssueID'], DateAdded, mylar.SEARCH_TIER_DATE)
+                            )
+                            mylar.SEARCH_QUEUE.put(
+                                {
+                                    'comicname': comicname,
+                                    'seriesyear': SeriesYear,
+                                    'issuenumber': result['Issue_Number'],
+                                    'issueid': result['IssueID'],
+                                    'comicid': result['ComicID'],
+                                    'booktype': booktype,
+                                }
                             )
                             continue
-
-                    foundNZB = "none"
-                    AllowPacks = False
-                    if result['mode'] == 'want_ann' or 'annual' in result['ComicName']:
-                        comicname = result['ComicName']
-                    else:
-                        comicname = comic['ComicName']
-                    if all(
-                        [result['mode'] == 'story_arc', storyarc_watchlist is False]
-                    ):
-                        Comicname_filesafe = helpers.filesafe(comicname)
-                        SeriesYear = comic['SeriesYear']
-                        Publisher = comic['Publisher']
-                        AlternateSearch = None
-                        UseFuzzy = None
-                        ComicVersion = comic['Volume']
-                        TorrentID_32p = None
-                        booktype = comic['Type']
-                        ignore_booktype = False
-                    else:
-                        Comicname_filesafe = comic['ComicName_Filesafe']
-                        SeriesYear = comic['ComicYear']
-                        Publisher = comic['ComicPublisher']
-                        AlternateSearch = comic['AlternateSearch']
-                        UseFuzzy = comic['UseFuzzy']
-                        ComicVersion = comic['ComicVersion']
-                        TorrentID_32p = comic['TorrentID_32P']
-                        booktype = comic['Type']
-                        if (
-                            comic['Corrected_Type'] is not None
-                            and comic['Type'] != comic['Corrected_Type']
-                        ):
-                            booktype = comic['Corrected_Type']
-                        ignore_booktype = bool(comic['IgnoreType'])
-                        if any([comic['AllowPacks'] == 1, comic['AllowPacks'] == '1']):
-                            AllowPacks = True
-
-                    IssueDate = result['IssueDate']
-                    StoreDate = result['StoreDate']
-                    DigitalDate = result['DigitalDate']
-
-                    if result['IssueDate'] is None:
-                        ComicYear = SeriesYear
-                    else:
-                        ComicYear = str(result['IssueDate'])[:4]
-
-                    if result['DateAdded'] is None:
-                        DA = datetime.datetime.today()
-                        DateAdded = DA.strftime('%Y-%m-%d')
-                        if result['mode'] == 'want':
-                            table = 'issues'
-                        elif result['mode'] == 'want_ann':
-                            table = 'annuals'
-                        elif result['mode'] == 'story_arc':
-                            table = 'storyarcs'
+                        elif rsschecker:
+                            if not [x for x in rss_queue if result['IssueID'] == x[8]]: #comic['ComicName'] == x[0]]: #result['ComicID'] == x[15]]: #co$
+                                #remove - or : from the series titles and replace with an sqlite wildcard operator.
+                                sqlquery_name = re.sub(r'[\:\-]', '%', comic['ComicName']).strip()
+                                rss_queue.append((comic['ComicName'], sqlquery_name, result['Issue_Number'], ComicYear, SeriesYear, Publisher, IssueDate, StoreDate, result['IssueID'], AlternateSearch, UseFuzzy, ComicVersion, result['SARC'], result['IssueArcID'], result['mode'], rsschecker, result['ComicID'], Comicname_filesafe, AllowPacks, OneOff, TorrentID_32p, DigitalDate, booktype, ignore_booktype))
                         else:
-                            table = None
-                            # not writing to the table here will mean the Tier won't
-                            # get changed
-                            logger.warn(
-                                '[SEARCH-ERROR] Error while trying to write DateAdded'
-                                ' value to non-existant table due to given search mode'
-                                ' of %s' % result['mode']
-                            )
-                        if table is not None:
-                            logger.fdebug(
-                                '%s #%s did not have a DateAdded recorded, setting it'
-                                ' : %s'
-                                % (
-                                    comicname,
-                                    result['Issue_Number'],
-                                    DateAdded,
-                                )
-                            )
-                            myDB.upsert(
-                                table,
-                                {'DateAdded': DateAdded},
-                                {'IssueID': result['IssueID']},
-                            )
+                            logger.fdebug('[TIER2] %s #%s [%s < %s]' % (comicname, result['Issue_Number'], DateAdded, mylar.SEARCH_TIER_DATE))
+                            continue
 
-                    else:
-                        DateAdded = result['DateAdded']
+                    except Exception as err:
+                        exc_type, exc_value, exc_tb = sys.exc_info()
+                        filename, line_num, func_name, err_text = traceback.extract_tb(
+                            exc_tb
+                        )[-1]
+                        tracebackline = traceback.format_exc()
 
-                    if rsschecker is None and DateAdded >= mylar.SEARCH_TIER_DATE:
-                        logger.fdebug(
-                            '[TIER1] Adding: %s #%s [ComicID:%s / IssueiD: %s][ %s >= %s]'
-                            % (comicname, result['Issue_Number'], result['ComicID'], result['IssueID'], DateAdded, mylar.SEARCH_TIER_DATE)
-                        )
-                        mylar.SEARCH_QUEUE.put(
-                            {
-                                'comicname': comicname,
-                                'seriesyear': SeriesYear,
-                                'issuenumber': result['Issue_Number'],
-                                'issueid': result['IssueID'],
-                                'comicid': result['ComicID'],
-                                'booktype': booktype,
-                            }
-                        )
+                        except_line = {
+                            'exc_type': exc_type,
+                            'exc_value': exc_value,
+                            'exc_tb': exc_tb,
+                            'filename': filename,
+                            'line_num': line_num,
+                            'func_name': func_name,
+                            'err': str(err),
+                            'err_text': err_text,
+                            'traceback': tracebackline,
+                            'comicname': comicname,
+                            'issuenumber': result.get('Issue_Number'),
+                            'seriesyear': SeriesYear,
+                            'issueid': result.get('IssueID'),
+                            'comicid': result.get('ComicID'),
+                            'smode': smode,
+                            'booktype': booktype,
+                        }
+
+                        helpers.log_that_exception(except_line)
+
+                        # log it regardless..
+                        logger.exception(tracebackline)
                         continue
-                    elif rsschecker:
-                        if not [x for x in rss_queue if result['IssueID'] == x[8]]: #comic['ComicName'] == x[0]]: #result['ComicID'] == x[15]]: #co$
-                            #remove - or : from the series titles and replace with an sqlite wildcard operator.
-                            sqlquery_name = re.sub(r'[\:\-]', '%', comic['ComicName']).strip()
-                            rss_queue.append((comic['ComicName'], sqlquery_name, result['Issue_Number'], ComicYear, SeriesYear, Publisher, IssueDate, StoreDate, result['IssueID'], AlternateSearch, UseFuzzy, ComicVersion, result['SARC'], result['IssueArcID'], result['mode'], rsschecker, result['ComicID'], Comicname_filesafe, AllowPacks, OneOff, TorrentID_32p, DigitalDate, booktype, ignore_booktype))
-                    else:
-                        logger.fdebug('[TIER2] %s #%s [%s < %s]' % (comicname, result['Issue_Number'], DateAdded, mylar.SEARCH_TIER_DATE))
-                        continue
-                    # - removed below - if uncommented will ignore the Tier searches
-                    #else:
-                    #    smode = result['mode']
-                    #    foundNZB, prov = search_init(
-                    #        comicname,
-                    #        result['Issue_Number'],
-                    #        str(ComicYear),
-                    #        SeriesYear,
-                    #        Publisher,
-                    #        IssueDate,
-                    #        StoreDate,
-                    #        result['IssueID'],
-                    #        AlternateSearch,
-                    #        UseFuzzy,
-                    #        ComicVersion,
-                    #        SARC=result['SARC'],
-                    #        IssueArcID=result['IssueArcID'],
-                    #        smode=smode,
-                    #        rsschecker=rsschecker,
-                    #        ComicID=result['ComicID'],
-                    #        filesafe=Comicname_filesafe,
-                    #        allow_packs=AllowPacks,
-                    #        oneoff=OneOff,
-                    #        torrentid_32p=TorrentID_32p,
-                    #        digitaldate=DigitalDate,
-                    #        booktype=booktype,
-                    #        ignore_booktype=ignore_booktype,
-                    #    )
-                    #    if foundNZB['status'] is True:
-                    #        updater.foundsearch(
-                    #            result['ComicID'],
-                    #            result['IssueID'],
-                    #            mode=smode,
-                    #            provider=prov,
-                    #            SARC=result['SARC'],
-                    #            IssueArcID=result['IssueArcID'],
-                    #            hash=foundNZB['info']['t_hash'],
-                    #        )
 
-                except Exception as err:
-                    exc_type, exc_value, exc_tb = sys.exc_info()
-                    filename, line_num, func_name, err_text = traceback.extract_tb(
-                        exc_tb
-                    )[-1]
-                    tracebackline = traceback.format_exc()
-
-                    except_line = {
-                        'exc_type': exc_type,
-                        'exc_value': exc_value,
-                        'exc_tb': exc_tb,
-                        'filename': filename,
-                        'line_num': line_num,
-                        'func_name': func_name,
-                        'err': str(err),
-                        'err_text': err_text,
-                        'traceback': tracebackline,
-                        'comicname': comicname,
-                        'issuenumber': result['Issue_Number'],
-                        'seriesyear': SeriesYear,
-                        'issueid': result['IssueID'],
-                        'comicid': result['ComicID'],
-                        'smode': smode,
-                        'booktype': booktype,
-                    }
-
-                    helpers.log_that_exception(except_line)
-
-                    # log it regardless..
-                    logger.exception(tracebackline)
-                    continue
-
-            if rsschecker:
-                provider_list = provider_order()
-                if all(
-                    [
-                        mylar.CONFIG.ENABLE_TORRENTS is True,
-                        mylar.CONFIG.ENABLE_TORRENT_SEARCH is True
-                    ]
-                ) or (
-                    any(
-                        [
-                            mylar.CONFIG.EXPERIMENTAL is True,
-                            mylar.CONFIG.ENABLE_GETCOMICS is True,
-                            mylar.CONFIG.ENABLE_EXTERNAL_SERVER is True,
-                        ]
-                    )
-                    or all([mylar.CONFIG.NEWZNAB is True, len(ens) > 0])
-                    and any(
-                        [
-                            mylar.USE_SABNZBD is True,
-                            mylar.USE_NZBGET is True,
-                            mylar.USE_BLACKHOLE is True,
-                        ]
-                    )
-                    or all([mylar.CONFIG.ENABLE_AIRDCPP is True, len(mylar.CONFIG.AIRDCPP_ANNOUNCE_HUB) > 0])
-                    or all([mylar.CONFIG.TORZNAB is True, len(ens) > 0])
-                    and any(
+                if rsschecker:
+                    provider_list = provider_order()
+                    rss_results = {'entries': []}
+                    if all(
                         [
                             mylar.CONFIG.ENABLE_TORRENTS is True,
                             mylar.CONFIG.ENABLE_TORRENT_SEARCH is True
                         ]
-                    )
-                ):
-                    results = mylar.rsscheck.nzbdbsearch(None, None, rsslist=rss_queue, provider_list=provider_list)
-                    # TODO is there ever a situation where we should be here without continuing at this level of indent?  Certainly not with an 'entries' key in results.  Refactor later.
+                    ) or (
+                        any(
+                            [
+                                mylar.CONFIG.EXPERIMENTAL is True,
+                                mylar.CONFIG.ENABLE_GETCOMICS is True,
+                                mylar.CONFIG.ENABLE_EXTERNAL_SERVER is True,
+                            ]
+                        )
+                        or all([mylar.CONFIG.NEWZNAB is True, len(ens) > 0])
+                        and any(
+                            [
+                                mylar.USE_SABNZBD is True,
+                                mylar.USE_NZBGET is True,
+                                mylar.USE_BLACKHOLE is True,
+                            ]
+                        )
+                        or all([mylar.CONFIG.ENABLE_AIRDCPP is True, len(mylar.CONFIG.AIRDCPP_ANNOUNCE_HUB) > 0])
+                        or all([mylar.CONFIG.TORZNAB is True, len(ens) > 0])
+                        and any(
+                            [
+                                mylar.CONFIG.ENABLE_TORRENTS is True,
+                                mylar.CONFIG.ENABLE_TORRENT_SEARCH is True
+                            ]
+                        )
+                    ):
+                        db_results = mylar.rsscheck.nzbdbsearch(None, None, rsslist=rss_queue, provider_list=provider_list)
+                        if isinstance(db_results, dict) and 'entries' in db_results:
+                            rss_results = db_results
 
-                # Split the results by IssueID to then break on the first successful snatch
-                unique_issue_ids = set([x['info']['IssueID'] for x in results['entries']])
-                for unique_issue_id in unique_issue_ids:
-                    issue_results = [r for r in results['entries'] if r['info']['IssueID'] == unique_issue_id]
-                    logger.debug(f'Attempting RSS downloads for Issue ID {unique_issue_id}')
+                    # Split the results by IssueID to then break on the first successful snatch
+                    unique_issue_ids = set([x['info']['IssueID'] for x in rss_results['entries']])
+                    for unique_issue_id in unique_issue_ids:
+                        issue_results = [r for r in rss_results['entries'] if r['info']['IssueID'] == unique_issue_id]
+                        logger.debug(f'Attempting RSS downloads for Issue ID {unique_issue_id}')
 
-                    for x in issue_results:
-                        # need to do this to make sure we care across the expected data format
-                        rs = {}
-                        rs['entries'] = [{'title': x['title'],
-                                        'link': x['link'],
-                                        'pubdate': x['pubdate'],
-                                        'site': x['site'],
-                                        'length': x['length']}]
-
-                        logger.info('rss_results[x]: %s' % (x,))
-                        try:
-                            foundc = {}
-                            foundc['status'] = False
-                            foundc['provider'] = x['site']
-
-                            xr = x['info']
-                            # set these here so that it can log exceptions properly
-                            comicname = xr['ComicName']
-                            issue_number = xr['Issue_Number']
-                            seriesyear = xr['SeriesYear']
-                            comicid = xr['ComicID']
-                            issueid = xr['IssueID']
-                            booktype = xr['booktype']
-                            searchmode = xr['searchmode']
-
-                            current_prov = last_run_check(check=True, provider=x['site'])
-                            logger.info('current_prov: %s' % (current_prov,))
-                            if len(current_prov) > 0:
-                                nzbprov = list(current_prov.keys())[0]
-                                provider_stat = current_prov.get(list(current_prov.keys())[0])
-                            else:
-                                nzbprov = x['site']
-                            foundc['lastrun'] = provider_stat['lastrun']
-                            logger.info('nzbprov: %s' % nzbprov)
-                            logger.info('provider_stat: %s' % (provider_stat,))
-
-                            newznab_info = None
-                            torznab_info = None
-                            if provider_stat['type'] == 'newznab':
-                                if provider_list['newznab_info']:
-                                    pni = provider_list['newznab_info']
-                                    for pl in pni:
-                                        if pl['info'][0] == nzbprov:
-                                            logger.info('newznab match: %s' % nzbprov)
-                                            newznab_info = pl['info']
-                                            break
-
-                            elif provider_stat['type'] == 'torznab':
-                                if provider_list['torznab_info']:
-                                    pni = provider_list['torznab_info']
-                                    for pl in pni:
-                                        if pl['info'][0] == nzbprov:
-                                            logger.info('torznab match: %s' % nzbprov)
-                                            torznab_info = pl['info']
-                                            break
-
-                            #fix for issue dates between Nov-Dec/(Jan-Feb-Mar)
-                            IssDateFix = "no"
-                            if xr['IssueDate'] is not None:
-                                IssDt = xr['IssueDate'][5:7]
-                                if any([IssDt == "12", IssDt == "11", IssDt == "01", IssDt == "02", IssDt == "03"]):
-                                    IssDateFix = IssDt
-
-                            else:
-                                if xr['StoreDate'] is not None:
-                                    StDt = xr['StoreDate'][5:7]
-                                    if any([StDt == "10", StDt == "12", StDt == "11", StDt == "01", StDt == "02", StDt == "03"]):
-                                        IssDateFix = StDt
-
-                            chktpb = 0
-                            if any([booktype == 'TPB', booktype =='HC', booktype == 'GN']):
-                                chktpb = 1
-
-                            logger.info('provider_list: %s' % (provider_list,))
-
-                            intIss = helpers.issue_number_parser(xr['Issue_Number']).asInt
-
-                            findcomiciss, c_number = get_findcomiciss(xr['Issue_Number'])
-
-                            if '0-Day' in comicname:
-                                cmloopit = 1
-                            else:
-                                cmloopit = None
-                                if any([booktype == 'One-Shot', 'annual' in comicname.lower()]):
-                                    cmloopit = 4
-                                    if 'annual' in comicname.lower():
-                                        if xr['Issue_Number'] is not None:
-                                            if helpers.issue_number_parser(xr['Issue_Number']).asInt != helpers.issue_number_to_int(1,None):
-                                                cmloopit = None
-                                if cmloopit is None:
-                                    if len(c_number) == 1:
-                                        cmloopit = 3
-                                    elif len(c_number) == 2:
-                                        cmloopit = 2
-                                    else:
-                                        cmloopit = 1
-
-                            is_info = {'ComicName': xr['ComicName'],
-                                       'nzbprov': nzbprov,
-                                       'RSS': xr['RSS'],
-                                       'UseFuzzy': xr['UseFuzzy'],
-                                       'StoreDate': xr['StoreDate'],
-                                       'IssueDate': xr['IssueDate'],
-                                       'digitaldate': xr['DigitalDate'],
-                                       'booktype': xr['booktype'],
-                                       'ignore_booktype': xr['ignore_booktype'],
-                                       'SeriesYear': xr['SeriesYear'],
-                                       'ComicVersion': xr['ComicVersion'],
-                                       'IssDateFix': IssDateFix,
-                                       'ComicYear': xr['ComicYear'],
-                                       'IssueID': xr['IssueID'],
-                                       'ComicID': xr['ComicID'],
-                                       'IssueNumber': xr['Issue_Number'],
-                                       'manual': False,  # not a manual search.
-                                       'newznab_host': newznab_info,
-                                       'torznab_host': torznab_info,
-                                       'oneoff': xr['OneOff'],
-                                       'tmpprov': nzbprov,
-                                       'SARC': xr['SARC'],
-                                       'IssueArcID': xr['IssueArcID'],
-                                       'cmloopit': cmloopit,
-                                       'findcomiciss': findcomiciss,
-                                       'intIss': intIss,
-                                       'chktpb': chktpb,
-                                       'smode': xr['searchmode'],
-                                       'provider_stat': provider_stat,
-                                       'foundc': foundc}
-
-
-                            ##if not any(x['site'] in olist for olist in provider_list['prov_order']) or helpers.block_provider_check(x['site']):
-                            ##    continue
-                            #torznab_info = None
-                            #newznab_info = None
-                            #nzbprov = x['site']
-                            #for xx in provider_list['prov_order']:
-                            #    if x['site'] in xx:
-                            #        if provider_list['torznab_info'] is not None:
-                            #            for tn in provider_list['torznab_info']:
-
-                            #                if x['site'].lower() == tn['provider'].lower():
-                            #                    nzbprov = 'torznab'
-                            #                    torznab_info = tn['info']
-                            #                    break
-                            #        if provider_list['newznab_info'] is not None and torznab_info is None:
-                            #            for nn in provider_list['newznab_info']:
-                            #                logger.fdebug('[site:%s] nn: %s' % (x['site'], nn))
-                            #                if x['site'].lower() == nn['info'][0].lower():
-                            #                    nzbprov = 'newznab'
-                            #                    newznab_info = nn['info']
-                            #                    logger.fdebug('site match hit on: %s' % x['site'])
-                            #                    break
-                            #    if any([torznab_info is not None, newznab_info is not None]):
-                            #        break
-
-                            # might need to put.queue this...
-                            logger.info('looking for : %s %s (%s) [oneoff: %s][ignore_booktype: %s]' % (xr['ComicName'], xr['Issue_Number'], xr['StoreDate'], xr['OneOff'], xr['ignore_booktype']))
-                            rs = {}
-
-                            # if it's DDL - we need to parse out things
-                            #if nzbprov == 'DDL(GetComics)':
-                            #    ddlset = []
-                            #    for xx in getcomics.search_results['entries']:
-                            #        bb = next((item for item in ddlset if item['link'] == xx['link']), None)
-                            #        try:
-                            #            if 'Weekly' not in xr['ComicName'] and 'Weekly' in xx['title']:
-                            #                continue
-                            #            elif bb is None:
-                            #                ddlset.append(xx)
-                            #        except Exception as e:
-                            #            ddlset.append(xx)
-                            #        else:
-                            #            continue
-                            #    rs['entries'] = ddlset
-                            #else:
+                        for x in issue_results:
                             # need to do this to make sure we care across the expected data format
-                            entries = [{'title': x['title'],
-                                        'link': x['link'],
-                                        'pubdate': x['pubdate'],
-                                        'site': x['site'],
-                                        'length': x['length'],
-                                        'pack': x['pack'],
-                                        'issues': x['issues']}]
+                            rs = {}
+                            rs['entries'] = [{'title': x['title'],
+                                            'link': x['link'],
+                                            'pubdate': x['pubdate'],
+                                            'site': x['site'],
+                                            'length': x['length']}]
 
-                            sfs = search_filer.search_check()
-                            verified_matches = sfs.checker(entries, is_info)
-                            logger.info('verified_matches_returned: %s' % (verified_matches,))
-                            if len(verified_matches) > 0:
-                                response = verification(verified_matches, is_info)
-                                logger.info('response: %s' % (response,))
-                                if all([response, 'foundc' in response.keys(), 'status' in response['foundc'].keys()]):
-                                    if response['foundc']['status'] is True:
-                                        break
-                                #foundNZB = imsearch(bb={'entries': [{'title': x['title'], 'link': x['link'], 'pubdate': x['pubdate'], 'site': x['site'], 'length': x['length']}]}, nzbprov=nzbprov, newznab_host=newznab_info, torznab_host=torznab_info, ComicName=xr['ComicName'], Issue_Number=xr['Issue_Number'], ComicYear=xr['ComicYear'], SeriesYear=xr['SeriesYear'], Publisher=xr['Publisher'], IssueDate=xr['IssueDate'], StoreDate=xr['StoreDate'], IssueID=xr['IssueID'], AlternateSearch=xr['AlternateSearch'], ComicVersion=xr['ComicVersion'], UseFuzzy=xr['UseFuzzy'], SARC=xr['SARC'], IssDateFix=IssDateFix, IssueArcID=xr['IssueArcID'], searchmode=xr['searchmode'], RSS=xr['RSS'], ComicID=xr['ComicID'], filesafe=xr['ComicName_Filesafe'], allow_packs=xr['AllowPacks'], oneoff=xr['OneOff'], torrentid_32p=xr['TorrentID_32P'], digitaldate=xr['DigitalDate'], booktype=xr['booktype'], manual=False, ignore_booktype=xr['ignore_booktype'])
-                                #logger.info('foundnzb result: %s' % (foundNZB,))
+                            logger.info('rss_results[x]: %s' % (x,))
+                            try:
+                                foundc = {}
+                                foundc['status'] = False
+                                foundc['provider'] = x['site']
 
-                        except Exception as err:
-                            exc_type, exc_value, exc_tb = sys.exc_info()
-                            filename, line_num, func_name, err_text = traceback.extract_tb(
-                                exc_tb
-                            )[-1]
-                            tracebackline = traceback.format_exc()
+                                xr = x['info']
+                                # set these here so that it can log exceptions properly
+                                comicname = xr['ComicName']
+                                issue_number = xr['Issue_Number']
+                                seriesyear = xr['SeriesYear']
+                                comicid = xr['ComicID']
+                                issueid = xr['IssueID']
+                                booktype = xr['booktype']
+                                searchmode = xr['searchmode']
 
-                            except_line = {
-                                'exc_value': exc_value,
-                                'exc_tb': exc_tb,
-                                'filename': filename,
-                                'line_num': line_num,
-                                'func_name': func_name,
-                                'err': str(err),
-                                'err_text': err_text,
-                                'traceback': tracebackline,
-                                'comicname': comicname,
-                                'issuenumber': issue_number,
-                                'seriesyear': seriesyear,
-                                'issueid': issueid,
-                                'comicid': comicid,
-                                'mode': searchmode,
-                                'booktype': booktype,
-                            }
+                                current_prov = last_run_check(check=True, provider=x['site'])
+                                logger.info('current_prov: %s' % (current_prov,))
+                                if len(current_prov) > 0:
+                                    nzbprov = list(current_prov.keys())[0]
+                                    provider_stat = current_prov.get(list(current_prov.keys())[0])
+                                else:
+                                    nzbprov = x['site']
+                                foundc['lastrun'] = provider_stat['lastrun']
+                                logger.info('nzbprov: %s' % nzbprov)
+                                logger.info('provider_stat: %s' % (provider_stat,))
 
-                            helpers.log_that_exception(except_line)
+                                newznab_info = None
+                                torznab_info = None
+                                if provider_stat['type'] == 'newznab':
+                                    if provider_list['newznab_info']:
+                                        pni = provider_list['newznab_info']
+                                        for pl in pni:
+                                            if pl['info'][0] == nzbprov:
+                                                logger.info('newznab match: %s' % nzbprov)
+                                                newznab_info = pl['info']
+                                                break
 
-                            # log it regardless..
-                            logger.exception(tracebackline)
-                            continue
+                                elif provider_stat['type'] == 'torznab':
+                                    if provider_list['torznab_info']:
+                                        pni = provider_list['torznab_info']
+                                        for pl in pni:
+                                            if pl['info'][0] == nzbprov:
+                                                logger.info('torznab match: %s' % nzbprov)
+                                                torznab_info = pl['info']
+                                                break
 
-                logger.info('Completed RSS Search scan')
-                if mylar.SEARCHLOCK is True:
-                    mylar.SEARCHLOCK = False
-            else:
-                logger.info('Completed Queueing API Search scan')
+                                #fix for issue dates between Nov-Dec/(Jan-Feb-Mar)
+                                IssDateFix = "no"
+                                if xr['IssueDate'] is not None:
+                                    IssDt = xr['IssueDate'][5:7]
+                                    if any([IssDt == "12", IssDt == "11", IssDt == "01", IssDt == "02", IssDt == "03"]):
+                                        IssDateFix = IssDt
+
+                                else:
+                                    if xr['StoreDate'] is not None:
+                                        StDt = xr['StoreDate'][5:7]
+                                        if any([StDt == "10", StDt == "12", StDt == "11", StDt == "01", StDt == "02", StDt == "03"]):
+                                            IssDateFix = StDt
+
+                                chktpb = 0
+                                if any([booktype == 'TPB', booktype =='HC', booktype == 'GN']):
+                                    chktpb = 1
+
+                                logger.info('provider_list: %s' % (provider_list,))
+
+                                intIss = helpers.issue_number_parser(xr['Issue_Number']).asInt
+
+                                findcomiciss, c_number = get_findcomiciss(xr['Issue_Number'])
+
+                                if '0-Day' in comicname:
+                                    cmloopit = 1
+                                else:
+                                    cmloopit = None
+                                    if any([booktype == 'One-Shot', 'annual' in comicname.lower()]):
+                                        cmloopit = 4
+                                        if 'annual' in comicname.lower():
+                                            if xr['Issue_Number'] is not None:
+                                                if helpers.issue_number_parser(xr['Issue_Number']).asInt != helpers.issue_number_to_int(1,None):
+                                                    cmloopit = None
+                                    if cmloopit is None:
+                                        if len(c_number) == 1:
+                                            cmloopit = 3
+                                        elif len(c_number) == 2:
+                                            cmloopit = 2
+                                        else:
+                                            cmloopit = 1
+
+                                is_info = {'ComicName': xr['ComicName'],
+                                           'nzbprov': nzbprov,
+                                           'RSS': xr['RSS'],
+                                           'UseFuzzy': xr['UseFuzzy'],
+                                           'StoreDate': xr['StoreDate'],
+                                           'IssueDate': xr['IssueDate'],
+                                           'digitaldate': xr['DigitalDate'],
+                                           'booktype': xr['booktype'],
+                                           'ignore_booktype': xr['ignore_booktype'],
+                                           'SeriesYear': xr['SeriesYear'],
+                                           'ComicVersion': xr['ComicVersion'],
+                                           'IssDateFix': IssDateFix,
+                                           'ComicYear': xr['ComicYear'],
+                                           'IssueID': xr['IssueID'],
+                                           'ComicID': xr['ComicID'],
+                                           'IssueNumber': xr['Issue_Number'],
+                                           'manual': False,  # not a manual search.
+                                           'newznab_host': newznab_info,
+                                           'torznab_host': torznab_info,
+                                           'oneoff': xr['OneOff'],
+                                           'tmpprov': nzbprov,
+                                           'SARC': xr['SARC'],
+                                           'IssueArcID': xr['IssueArcID'],
+                                           'cmloopit': cmloopit,
+                                           'findcomiciss': findcomiciss,
+                                           'intIss': intIss,
+                                           'chktpb': chktpb,
+                                           'smode': xr['searchmode'],
+                                           'provider_stat': provider_stat,
+                                           'foundc': foundc}
+
+                                logger.info('looking for : %s %s (%s) [oneoff: %s][ignore_booktype: %s]' % (xr['ComicName'], xr['Issue_Number'], xr['StoreDate'], xr['OneOff'], xr['ignore_booktype']))
+                                rs = {}
+
+                                entries = [{'title': x['title'],
+                                            'link': x['link'],
+                                            'pubdate': x['pubdate'],
+                                            'site': x['site'],
+                                            'length': x['length'],
+                                            'pack': x['pack'],
+                                            'issues': x['issues']}]
+
+                                sfs = search_filer.search_check()
+                                verified_matches = sfs.checker(entries, is_info)
+                                logger.info('verified_matches_returned: %s' % (verified_matches,))
+                                if len(verified_matches) > 0:
+                                    response = verification(verified_matches, is_info)
+                                    logger.info('response: %s' % (response,))
+                                    if all([response, 'foundc' in response.keys(), 'status' in response['foundc'].keys()]):
+                                        if response['foundc']['status'] is True:
+                                            break
+
+                            except Exception as err:
+                                exc_type, exc_value, exc_tb = sys.exc_info()
+                                filename, line_num, func_name, err_text = traceback.extract_tb(
+                                    exc_tb
+                                )[-1]
+                                tracebackline = traceback.format_exc()
+
+                                except_line = {
+                                    'exc_value': exc_value,
+                                    'exc_tb': exc_tb,
+                                    'filename': filename,
+                                    'line_num': line_num,
+                                    'func_name': func_name,
+                                    'err': str(err),
+                                    'err_text': err_text,
+                                    'traceback': tracebackline,
+                                    'comicname': comicname,
+                                    'issuenumber': issue_number,
+                                    'seriesyear': seriesyear,
+                                    'issueid': issueid,
+                                    'comicid': comicid,
+                                    'mode': searchmode,
+                                    'booktype': booktype,
+                                }
+
+                                helpers.log_that_exception(except_line)
+
+                                # log it regardless..
+                                logger.exception(tracebackline)
+                                continue
+
+                    logger.info('Completed RSS Search scan')
+                else:
+                    logger.info('Completed Queueing API Search scan')
+            finally:
                 if mylar.SEARCHLOCK is True:
                     mylar.SEARCHLOCK = False
         else:

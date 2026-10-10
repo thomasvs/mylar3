@@ -931,26 +931,28 @@ def nzbdbsearch(seriesname, issue, comicid=None, nzbprov=None, searchYear=None, 
         cur = conn.cursor()
         logger.info('cur returned. db attached.')
         try:
-            # if the VariableTable doesn't exist yet, this will fail. Let's go.
-            cur.execute('DROP TABLE VariableTable')
-        except Exception:
-            pass
-        else:
-            logger.info('dropped previous rss dataset to ensure we have a clean slate.')
-        cur.execute("CREATE TABLE IF NOT EXISTS VariableTable (ComicName TEXT, SQLquery_name TEXT collate nocase, Issue_Number TEXT, ComicYear TEXT, SeriesYear TEXT, Publisher TEXT, IssueDate TEXT, StoreDate TEXT, IssueID TEXT NOT NULL UNIQUE, AlternateSearch TEXT collate nocase, UseFuzzy TEXT, ComicVersion TEXT, SARC TEXT, IssueArcID TEXT, searchmode TEXT, RSS TEXT, ComicID TEXT, ComicName_Filesafe TEXT, AllowPacks TEXT, OneOff INT, TorrentID_32P TEXT, DigitalDate TEXT, BookType TEXT, Ignore_Booktype TEXT)")
-        #logger.info('rsslist: %s' % (rsslist))
+            try:
+                # if the VariableTable doesn't exist yet, this will fail. Let's go.
+                cur.execute('DROP TABLE VariableTable')
+            except Exception:
+                pass
+            else:
+                logger.info('dropped previous rss dataset to ensure we have a clean slate.')
+            cur.execute("CREATE TABLE IF NOT EXISTS VariableTable (ComicName TEXT, SQLquery_name TEXT collate nocase, Issue_Number TEXT, ComicYear TEXT, SeriesYear TEXT, Publisher TEXT, IssueDate TEXT, StoreDate TEXT, IssueID TEXT NOT NULL UNIQUE, AlternateSearch TEXT collate nocase, UseFuzzy TEXT, ComicVersion TEXT, SARC TEXT, IssueArcID TEXT, searchmode TEXT, RSS TEXT, ComicID TEXT, ComicName_Filesafe TEXT, AllowPacks TEXT, OneOff INT, TorrentID_32P TEXT, DigitalDate TEXT, BookType TEXT, Ignore_Booktype TEXT)")
+            #logger.info('rsslist: %s' % (rsslist))
 
-        #curline = "INSERT INTO VariableTable (Variable) VALUES ({seq})".format(seq=','.join(['?'] *(len(rsslist))))
-        try:
-            cur.executemany("INSERT OR IGNORE INTO VariableTable (ComicName, SQLquery_name, Issue_Number, ComicYear, SeriesYear, Publisher, IssueDate, StoreDate, IssueID, AlternateSearch, UseFuzzy, ComicVersion, SARC, IssueArcID, searchmode, RSS, ComicID, ComicName_Filesafe, AllowPacks, OneOff, TorrentID_32P, DigitalDate, booktype, ignore_booktype) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rsslist)
-            #cur.executemany(curline, rsslist)
-            conn.commit()
+            #curline = "INSERT INTO VariableTable (Variable) VALUES ({seq})".format(seq=','.join(['?'] *(len(rsslist))))
+            try:
+                cur.executemany("INSERT OR IGNORE INTO VariableTable (ComicName, SQLquery_name, Issue_Number, ComicYear, SeriesYear, Publisher, IssueDate, StoreDate, IssueID, AlternateSearch, UseFuzzy, ComicVersion, SARC, IssueArcID, searchmode, RSS, ComicID, ComicName_Filesafe, AllowPacks, OneOff, TorrentID_32P, DigitalDate, booktype, ignore_booktype) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rsslist)
+                #cur.executemany(curline, rsslist)
+                conn.commit()
+            except Exception as e:
+                logger.warn('error: %s' % e)
+            else:
+                logger.info('executed insert...now attempting to select')
+        finally:
             cur.close()
-        except Exception as e:
-            logger.warn('error: %s' % e)
-            cur.close()
-        else:
-            logger.info('executed insert...now attempting to select')
+            conn.close()
 
         #wanted_check = myDB.select("SELECT ComicName, SQLQuery_name, Issue_Number FROM VariableTable LIMIT 10")
         #for w in wanted_check:
