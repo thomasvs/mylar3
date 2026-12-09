@@ -263,8 +263,10 @@ class FailedProcessor(object):
             end = self.id.find(',',st)
             self.id = '%' + self.id[:st] + '%' + self.id[end+1:len(self.id)-1] + '%'
             chk_fail = myDB.selectone('SELECT * FROM failed WHERE ID LIKE ?', [self.id]).fetchone()
+        elif self.id and self.id != 'download':
+            chk_fail = myDB.selectone('SELECT * FROM failed WHERE ID=? OR (NZBName IS NOT NULL AND NZBName=?)', [self.id, self.nzb_name]).fetchone()
         else:
-            chk_fail = myDB.selectone('SELECT * FROM failed WHERE ID=?', [self.id]).fetchone()
+            chk_fail = myDB.selectone('SELECT * FROM failed WHERE NZBName IS NOT NULL AND NZBName=?', [self.nzb_name]).fetchone()
 
         if chk_fail is None:
             logger.info(module + ' Successfully marked this download as Good for downloadable content')
