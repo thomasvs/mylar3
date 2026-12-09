@@ -76,6 +76,8 @@ def _init_real_db(db_path: Path):
 
 def _make_config(tmp_path: Path):
     cfg = mylar_config.Config("./nothing")
+    for key, (_, _, default_val) in mylar_config._CONFIG_DEFINITIONS.items():
+        setattr(cfg, key, default_val)
     cfg.FILE_OPTS = "move"
     cfg.FAILED_DOWNLOAD_HANDLING = True
     cfg.FAILED_AUTO = False
@@ -129,7 +131,6 @@ class TestPersMedia80Fixes(unittest.TestCase):
                 with (
                     patch.object(mylar, "CONFIG", cfg, create=True),
                     patch.object(mylar, "APILOCK", False, create=True),
-                    patch.object(mylar.PostProcessor.weeklypull, "pullcheck", lambda *a, **k: None),
                 ):
                     pp = PostProcessor.PostProcessor(
                         nzb_name="Ghost.Rider.017.1991.Group",
@@ -303,18 +304,21 @@ class TestPersMedia80Fixes(unittest.TestCase):
                 "ddl": False,
                 "download_info": None,
             }
+            pp_q = queue.Queue()
+            item = {"nzo_id": "SABnzbd_nzo_test"}
             with (
                 patch.object(mylar, "CONFIG", cfg, create=True),
                 patch.object(mylar, "USE_SABNZBD", True, create=True),
+                patch.object(mylar, "PP_QUEUE", pp_q, create=True),
                 patch.object(mylar.queues.nzb.helpers, "check_file_condition", return_value={"status": False, "quality": "CRC check failed"}),
-                patch.object(mylar.queues.nzb.process, "Process") as mock_proc,
             ):
-                nzb_queue.cdh_monitor(None, {}, nzstat)
+                nzb_queue.cdh_monitor(None, item, nzstat)
 
             self.assertTrue(nzstat["failed"])
             self.assertFalse(job_dir.exists())
             self.assertTrue(complete_root.exists())
-            mock_proc.return_value.post_process.assert_called_once()
+            queued_job = pp_q.get_nowait()
+            self.assertTrue(queued_job["failed"])
 
             # Protected root must never be deleted even if nzstat['location'] equals CHECK_FOLDER
             nzstat_root = dict(nzstat)
@@ -323,10 +327,10 @@ class TestPersMedia80Fixes(unittest.TestCase):
             with (
                 patch.object(mylar, "CONFIG", cfg, create=True),
                 patch.object(mylar, "USE_SABNZBD", True, create=True),
+                patch.object(mylar, "PP_QUEUE", queue.Queue(), create=True),
                 patch.object(mylar.queues.nzb.helpers, "check_file_condition", return_value={"status": False, "quality": "CRC check failed"}),
-                patch.object(mylar.queues.nzb.process, "Process"),
             ):
-                nzb_queue.cdh_monitor(None, {}, nzstat_root)
+                nzb_queue.cdh_monitor(None, item, nzstat_root)
 
             self.assertTrue(complete_root.exists())
 
