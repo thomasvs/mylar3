@@ -389,7 +389,7 @@ class PostProcessor(object):
         }
         parent_dir = os.path.normpath(os.path.dirname(full_filename))
         folder_base = os.path.basename(parent_dir)
-        clean_folder = re.sub(r'\.\d+$', '', folder_base)
+        clean_folder = re.sub(r'\.\d{1,3}$', '', folder_base)
         nzbiss = None
         m_id = re.search(r'\[__(.+?)__\]', os.path.basename(full_filename))
         if m_id:
@@ -399,8 +399,8 @@ class PostProcessor(object):
             ).fetchone()
         if nzbiss is None and clean_folder:
             nzbiss = myDB.selectone(
-                'SELECT ID, PROVIDER, IssueID, NZBName FROM nzblog WHERE NZBName=? OR AltNZBName=? ORDER BY rowid DESC',
-                [clean_folder, clean_folder],
+                'SELECT ID, PROVIDER, IssueID, NZBName FROM nzblog WHERE NZBName IN (?, ?) OR AltNZBName IN (?, ?) ORDER BY rowid DESC',
+                [folder_base, clean_folder, folder_base, clean_folder],
             ).fetchone()
         if mylar.CONFIG.FAILED_DOWNLOAD_HANDLING and nzbiss is not None and nzbiss['ID']:
             issueid = nzbiss['IssueID']
