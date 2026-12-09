@@ -43,7 +43,12 @@ class Process(object):
         if self.failed is False:
             PostProcess = mylar.PostProcessor.PostProcessor(self.nzb_name, self.nzb_folder, self.issueid, queue=ppqueue, comicid=self.comicid, apicall=self.apicall, ddl=self.ddl)
             if any([self.nzb_name == 'Manual Run', self.nzb_name == 'Manual+Run', self.apicall is True, self.issueid is not None]):
-                threading.Thread(target=PostProcess.Process).start()
+                def _run_postprocess():
+                    try:
+                        PostProcess.Process()
+                    finally:
+                        mylar.APILOCK = False
+                threading.Thread(target=_run_postprocess).start()
             else:
                 thread_ = threading.Thread(target=PostProcess.Process, name="Post-Processing")
                 thread_.start()
@@ -73,7 +78,7 @@ class Process(object):
                 logger.info('Initiating Failed Download handling for this download.')
                 nzbid = self.download_info['id']
                 provider = self.download_info['provider']
-                FailProcess = mylar.Failed.FailedProcessor(nzb_name=self.nzb_name, nzb_folder=self.nzb_folder, queue=ppqueue, prov=provider, id=nzbid)
+                FailProcess = mylar.Failed.FailedProcessor(nzb_name=self.nzb_name, nzb_folder=self.nzb_folder, issueid=self.issueid, comicid=self.comicid, queue=ppqueue, prov=provider, id=nzbid)
                 thread_ = threading.Thread(target=FailProcess.Process, name="FAILED Post-Processing")
                 thread_.start()
                 thread_.join()
