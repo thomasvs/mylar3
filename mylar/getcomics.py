@@ -171,9 +171,8 @@ class GC(object):
 
     def search(self,is_info=None):
 
-        self.cookie_receipt()
-
         try:
+            self.cookie_receipt()
             reversed_order = True
             if is_info is not None:
                 if is_info['chktpb'] == 0:
@@ -318,7 +317,11 @@ class GC(object):
         title = os.path.join(mylar.CONFIG.CACHE_DIR, 'html_cache', 'getcomics-' + id)
         logger.fdebug('now loading info from local html to resolve via url: %s' % link)
 
-        self.cookie_receipt()
+        try:
+            self.cookie_receipt()
+        except requests.exceptions.RequestException as e:
+            logger.warn('[DDL] FlareSolverr/cookie retrieval error during loadsite: %s' % e)
+            return
         #logger.fdebug('session cookies: %s' % (self.session.cookies,))
         t = self.session.get(
             link,
@@ -1183,8 +1186,8 @@ class GC(object):
         myDB = db.DBConnection()
         mylar.DDL_QUEUED.append(id)
         filename = None
-        self.cookie_receipt()
         try:
+            self.cookie_receipt()
             with requests.Session() as s:
                 if resume is not None:
                     logger.info(

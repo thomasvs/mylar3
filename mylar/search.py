@@ -1155,7 +1155,7 @@ def NZB_SEARCH(
 
                     try:
                         r = requests.get(
-                            findurl, params=payload, verify=verify, headers=headers
+                            findurl, params=payload, verify=verify, headers=headers, timeout=30
                         )
                         r.raise_for_status()
                     except requests.exceptions.Timeout as e:
@@ -3034,7 +3034,7 @@ def searcher(
                 )
 
         try:
-            r = requests.get(down_url, params=payload, verify=verify, headers=headers)
+            r = requests.get(down_url, params=payload, verify=verify, headers=headers, timeout=30)
 
         except Exception as e:
             logger.warn('Error fetching data from %s: %s' % (tmpprov, e))
@@ -4049,30 +4049,38 @@ def generate_id(nzbprov, link, comicname):
             nzbid = re.sub('.torrent', '', nzbtempid).rstrip()
     elif 'newznab' in nzbprov:
         # if in format of http://newznab/getnzb/<id>.nzb&i=1&r=apikey
-        tmpid = urlparse(link)[
-            4
-        ]  # param 4 is the query string from the url.
+        parsed_url = urlparse(link)
+        tmpid = parsed_url.query
+        nzbinfo = {}
         if 'searchresultid' in tmpid:
             nzbid = os.path.splitext(link)[0].rsplit('searchresultid=', 1)[1]
         elif tmpid == '' or tmpid is None:
             nzbid = os.path.splitext(link)[0].rsplit('/', 1)[1]
         else:
-            nzbinfo = urllib.parse.parse_qs(link)
-            nzbid = nzbinfo.get('id', None)
+            nzbinfo = urllib.parse.parse_qs(tmpid)
+            nzbid = nzbinfo.get('id') or nzbinfo.get('guid')
             if nzbid is not None:
                 nzbid = ''.join(nzbid)
         if nzbid is None:
-            # if apikey is passed in as a parameter and the id is in the path
-            findend = tmpid.find('&')
-            if findend == -1:
-                findend = len(tmpid)
-                nzbid = tmpid[findend + 1 :].strip()
+            # Prowlarr Newznab download URLs use /<idx>/download?apikey=...&link=<token>&file=...
+            if 'link' in nzbinfo and nzbinfo['link']:
+                import hashlib
+                nzbid = hashlib.sha1(nzbinfo['link'][0].encode('utf-8')).hexdigest()
             else:
-                findend = tmpid.find('apikey=', findend)
-                nzbid = tmpid[findend + 1 :].strip()
-            if '&id' not in tmpid or nzbid == '':
-                tmpid = urlparse(link)[2]
-                nzbid = tmpid.rsplit('/', 1)[1]
+                findend = tmpid.find('&')
+                if findend == -1:
+                    findend = len(tmpid)
+                    nzbid = tmpid[findend + 1 :].strip()
+                else:
+                    findend = tmpid.find('apikey=', findend)
+                    nzbid = tmpid[findend + 1 :].strip()
+                if '&id' not in tmpid or nzbid == '':
+                    path_tail = parsed_url.path.rsplit('/', 1)[-1]
+                    if path_tail and path_tail != 'download':
+                        nzbid = path_tail
+                    else:
+                        import hashlib
+                        nzbid = hashlib.sha1(link.encode('utf-8')).hexdigest()
     elif nzbprov == 'torznab':
         idtmp = urlparse(link)[4]
         if idtmp == '':
