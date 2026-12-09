@@ -43,12 +43,21 @@ class Process(object):
         if self.failed is False:
             PostProcess = mylar.PostProcessor.PostProcessor(self.nzb_name, self.nzb_folder, self.issueid, queue=ppqueue, comicid=self.comicid, apicall=self.apicall, ddl=self.ddl)
             if any([self.nzb_name == 'Manual Run', self.nzb_name == 'Manual+Run', self.apicall is True, self.issueid is not None]):
+                direct_issue_job = self.issueid is not None and self.nzb_name not in ('Manual Run', 'Manual+Run')
                 def _run_postprocess():
                     try:
                         PostProcess.Process()
                     finally:
                         mylar.APILOCK = False
-                threading.Thread(target=_run_postprocess).start()
+                t = threading.Thread(target=_run_postprocess)
+                t.start()
+                if direct_issue_job:
+                    t.join()
+                    if not ppqueue.empty():
+                        chk = ppqueue.get()
+                        if chk and chk[0].get('mode') == 'fail':
+                            logger.info('Direct post-processing rejected downloaded release; initiating Failed Download handling')
+                            self.failed = True
             else:
                 thread_ = threading.Thread(target=PostProcess.Process, name="Post-Processing")
                 thread_.start()
@@ -76,8 +85,8 @@ class Process(object):
             if mylar.CONFIG.FAILED_DOWNLOAD_HANDLING is True:
                 #drop the if-else continuation so we can drop down to this from the above if statement.
                 logger.info('Initiating Failed Download handling for this download.')
-                nzbid = self.download_info['id']
-                provider = self.download_info['provider']
+                nzbid = (self.download_info or {}).get('id')
+                provider = (self.download_info or {}).get('provider')
                 FailProcess = mylar.Failed.FailedProcessor(nzb_name=self.nzb_name, nzb_folder=self.nzb_folder, issueid=self.issueid, comicid=self.comicid, queue=ppqueue, prov=provider, id=nzbid)
                 thread_ = threading.Thread(target=FailProcess.Process, name="FAILED Post-Processing")
                 thread_.start()
