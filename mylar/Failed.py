@@ -88,7 +88,7 @@ class FailedProcessor(object):
 
             nzbname = self.nzb_name
             #remove extensions from nzb_name if they somehow got through (Experimental most likely)
-            extensions = ('.cbr', '.cbz')
+            extensions = ('.cbr', '.cbz', '.cb7', '.pdf')
 
             if nzbname.lower().endswith(extensions):
                 fd, ext = os.path.splitext(nzbname)
@@ -104,7 +104,7 @@ class FailedProcessor(object):
             logger.fdebug(module + ' After conversions, nzbname is : ' + str(nzbname))
             self._log("nzbname: " + str(nzbname))
 
-            nzbiss = myDB.selectone("SELECT * from nzblog WHERE nzbname=?", [nzbname]).fetchone()
+            nzbiss = myDB.selectone("SELECT * from nzblog WHERE nzbname=? OR altnzbname=? ORDER BY rowid DESC", [nzbname, nzbname]).fetchone()
 
             if nzbiss is None:
                 self._log("Failure - could not initially locate nzbfile in my database to rename.")
@@ -113,14 +113,21 @@ class FailedProcessor(object):
                 nzbname = re.sub('_', '.', str(nzbname))
                 self._log("trying again with this nzbname: " + str(nzbname))
                 logger.fdebug(module + ' Trying to locate nzbfile again with nzbname of : ' + str(nzbname))
-                nzbiss = myDB.selectone("SELECT * from nzblog WHERE nzbname=?", [nzbname]).fetchone()
+                nzbiss = myDB.selectone("SELECT * from nzblog WHERE nzbname=? OR altnzbname=? ORDER BY rowid DESC", [nzbname, nzbname]).fetchone()
+                if nzbiss is None and self.issueid is not None:
+                    nzbiss = myDB.selectone("SELECT * from nzblog WHERE IssueID=? ORDER BY rowid DESC", [self.issueid]).fetchone()
+                    if nzbiss is not None:
+                        nzbname = nzbiss['NZBName']
                 if nzbiss is None:
-                    logger.error(module + ' Unable to locate downloaded file to rename. PostProcessing aborted.')
-                    self._log('Unable to locate downloaded file to rename. PostProcessing aborted.')
-                    self.valreturn.append({"self.log": self.log,
-                                           "mode": 'stop'})
+                    if all([self.issueid is not None, self.id is not None, self.prov is not None]):
+                        issueid = self.issueid
+                    else:
+                        logger.error(module + ' Unable to locate downloaded file to rename. PostProcessing aborted.')
+                        self._log('Unable to locate downloaded file to rename. PostProcessing aborted.')
+                        self.valreturn.append({"self.log": self.log,
+                                               "mode": 'stop'})
 
-                    return self.queue.put(self.valreturn)
+                        return self.queue.put(self.valreturn)
                 else:
                     self._log("I corrected and found the nzb as : " + str(nzbname))
                     logger.fdebug(module + ' Auto-corrected and found the nzb as : ' + str(nzbname))
@@ -142,8 +149,8 @@ class FailedProcessor(object):
 
             nzbname = nzbiss['NZBName']
 
-        if all([self.id == nzbiss['ID'], self.prov == nzbiss['PROVIDER']]):
-            logger.info('ID %s for provider %s already exists as a Failed item. Continuing the search...' % (nzbiss['ID'], nzbiss['Provider']))
+        if nzbiss is not None and all([self.id == nzbiss['ID'], self.prov == nzbiss['PROVIDER']]):
+            logger.info('ID %s for provider %s already exists as a Failed item. Continuing the search...' % (nzbiss['ID'], nzbiss['PROVIDER']))
 
         if self.prov is None:
            # find the provider.
@@ -191,6 +198,12 @@ class FailedProcessor(object):
             self.valreturn.append({"self.log": self.log,
                                        "mode": 'stop'})
 
+            return self.queue.put(self.valreturn)
+
+        if issuenzb is None:
+            logger.warn(module + ' Unable to locate issue %s in database. Post-processing aborted.' % (issueid,))
+            self.valreturn.append({"self.log": self.log,
+                                   "mode": 'stop'})
             return self.queue.put(self.valreturn)
 
         comicid = issuenzb['ComicID']

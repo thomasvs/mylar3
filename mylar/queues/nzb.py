@@ -1,5 +1,7 @@
 """NZB queue worker and helpers."""
 
+import os
+import shutil
 import time
 from pathlib import Path
 
@@ -89,6 +91,24 @@ def cdh_monitor(queue, item, nzstat, readd=False):
             if not filecondition['status']:
                 logger.warn(f"CRC Check: File {fullpath} failed condition check ({filecondition['quality']}).  Marking as failed.")
                 nzstat['failed'] = True
+                protected_roots = {
+                    os.path.normpath(p)
+                    for p in (
+                        mylar.CONFIG.MANUAL_PP_FOLDER,
+                        mylar.CONFIG.CHECK_FOLDER,
+                        mylar.CONFIG.CACHE_DIR,
+                        mylar.CONFIG.DDL_LOCATION,
+                        '/home/supermanvelo/download/sabnzbd/complete/comics',
+                        '/home/supermanvelo/download/sabnzbd/complete/comicsx',
+                        '/home/supermanvelo/download/sabnzbd/incomplete',
+                        '/home/supermanvelo/download/mylar/complete',
+                        '/home/supermanvelo/download/mylarx/complete',
+                    )
+                    if p and p != 'None'
+                }
+                target_rm = os.path.normpath(nzstat['location']) if nzstat.get('location') else None
+                if target_rm and os.path.isdir(target_rm) and target_rm not in protected_roots:
+                    shutil.rmtree(target_rm, ignore_errors=True)
 
         if nzstat['failed'] is False:
             logger.info('File successfully downloaded - now initiating completed downloading handling.')
