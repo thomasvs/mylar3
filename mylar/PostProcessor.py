@@ -367,6 +367,85 @@ class PostProcessor(object):
             logger.fdebug('%s[%s] Failed to remove directory - Processing will continue, but manual removal is necessary' % (self.module,e))
             self._log('Failed to remove temporary directory')
 
+    def _handle_condition_failure(self, myDB, full_filename):
+        """Blacklist and clean up CRC/corrupt downloads discovered during Manual Run / FolderCheck."""
+        if self.nzb_name not in ('Manual Run', 'Manual+Run'):
+            return
+        protected_roots = {
+            os.path.normpath(p)
+            for p in (
+                mylar.CONFIG.MANUAL_PP_FOLDER,
+                mylar.CONFIG.CHECK_FOLDER,
+                mylar.CONFIG.CACHE_DIR,
+                mylar.CONFIG.DDL_LOCATION,
+                '/home/supermanvelo/download/sabnzbd/complete/comics',
+                '/home/supermanvelo/download/sabnzbd/complete/comicsx',
+                '/home/supermanvelo/download/mylar/complete',
+                '/home/supermanvelo/download/mylarx/complete',
+                '/home/supermanvelo/download/mylar/complete/sabnzbd',
+                '/home/supermanvelo/download/mylarx/complete/sabnzbd',
+            )
+            if p and p != 'None'
+        }
+        parent_dir = os.path.normpath(os.path.dirname(full_filename))
+        folder_base = os.path.basename(parent_dir)
+        clean_folder = re.sub(r'\.\d+$', '', folder_base)
+        nzbiss = None
+        m_id = re.search(r'\[__(.+?)__\]', os.path.basename(full_filename))
+        if m_id:
+            nzbiss = myDB.selectone(
+                'SELECT ID, PROVIDER, IssueID, NZBName FROM nzblog WHERE IssueID=? ORDER BY rowid DESC',
+                [m_id.group(1)],
+            ).fetchone()
+        if nzbiss is None and clean_folder:
+            nzbiss = myDB.selectone(
+                'SELECT ID, PROVIDER, IssueID, NZBName FROM nzblog WHERE NZBName=? OR AltNZBName=? ORDER BY rowid DESC',
+                [clean_folder, clean_folder],
+            ).fetchone()
+        if mylar.CONFIG.FAILED_DOWNLOAD_HANDLING and nzbiss is not None and nzbiss['ID']:
+            issueid = nzbiss['IssueID']
+            issuenzb = myDB.selectone(
+                'SELECT ComicID, ComicName, Issue_Number, Status FROM issues WHERE IssueID=?',
+                [issueid],
+            ).fetchone()
+            tbl = 'issues'
+            if issuenzb is None:
+                issuenzb = myDB.selectone(
+                    'SELECT ComicID, ComicName, Issue_Number, Status FROM annuals WHERE IssueID=? AND NOT Deleted',
+                    [issueid],
+                ).fetchone()
+                tbl = 'annuals'
+            if issuenzb is not None:
+                ctrlVal = {'ID': nzbiss['ID'], 'Provider': nzbiss['PROVIDER'], 'NZBName': nzbiss['NZBName']}
+                vals = {
+                    'Status': 'Failed',
+                    'ComicName': issuenzb['ComicName'],
+                    'Issue_Number': issuenzb['Issue_Number'],
+                    'IssueID': issueid,
+                    'ComicID': issuenzb['ComicID'],
+                    'DateFailed': helpers.now(),
+                }
+                myDB.upsert('failed', vals, ctrlVal)
+                if issuenzb['Status'] == 'Snatched':
+                    myDB.upsert(tbl, {'Status': 'Failed'}, {'IssueID': issueid})
+                logger.warn('%s Marked corrupt release %s (%s #%s) as Failed in blacklist.' % (self.module, nzbiss['NZBName'], issuenzb['ComicName'], issuenzb['Issue_Number']))
+
+        if mylar.CONFIG.FILE_OPTS == 'move' and parent_dir != os.path.normpath(self.nzb_folder) and parent_dir not in protected_roots:
+            try:
+                if os.path.isfile(full_filename):
+                    os.remove(full_filename)
+                has_remaining = False
+                if os.path.isdir(parent_dir):
+                    for _, _, files in os.walk(parent_dir):
+                        if any(f.lower().endswith(self.extensions) for f in files):
+                            has_remaining = True
+                            break
+                    if not has_remaining:
+                        shutil.rmtree(parent_dir, ignore_errors=True)
+                        logger.info('%s Removed corrupt staging folder: %s' % (self.module, parent_dir))
+            except OSError as e:
+                logger.warn('%s Unable to clean corrupt file %s: %s' % (self.module, full_filename, e))
+
 
     def Process(self):
             module = self.module
@@ -446,7 +525,10 @@ class PostProcessor(object):
                 else:
                     if self.comicid is None and self.issueid is not None and '_' not in str(self.issueid):
                         cid = myDB.selectone('SELECT ComicID FROM issues where IssueID=?', [str(self.issueid)]).fetchone()
-                        self.comicid = cid[0]
+                        if cid is None:
+                            cid = myDB.selectone('SELECT ComicID FROM annuals where IssueID=? AND NOT Deleted', [str(self.issueid)]).fetchone()
+                        if cid is not None:
+                            self.comicid = cid[0]
                     else:
                         if self.issueid is not None and '_' in str(self.issueid):
                             logger.fdebug('Story Arc post-processing request detected.')
@@ -503,6 +585,7 @@ class PostProcessor(object):
                         condition_check = helpers.check_file_condition(full_filename)
                         if condition_check['status'] is False:
                             logger.warn(f"CRC Check: File {full_filename} failed condition check ({condition_check['quality']}).  Ignoring file.")
+                            self._handle_condition_failure(myDB, full_filename)
                             continue
                     else:
                         logger.warn(f"Could not find file {full_filename}.  Skipping condition check.")
@@ -2074,6 +2157,7 @@ class PostProcessor(object):
                         except:
                             pass
 
+            ppinfo = []
             if (all([self.nzb_name != 'Manual Run', self.apicall is False]) or (self.oneoffinlist is True or all([self.issuearcid is not None, self.issueid is None]))) and not self.nzb_name.startswith('0-Day'): # and all([self.issueid is None, self.comicid is None, self.apicall is False]):
                 ppinfo = []
                 if self.oneoffinlist is False:
