@@ -240,6 +240,28 @@ class PostProcessor(object):
                 logger.warn('[DUPLICATE-CLEANUP] Successfully moved %s ... to ... %s' % (path_to_move, os.path.join(dump_folder, file_to_move)))
                 return True
 
+    def _protected_working_roots(self):
+        """Return normalized paths of staging/cache/complete root dirs that must never be rmtree'd."""
+        ddl_loc = mylar.CONFIG.DDL_LOCATION
+        return {
+            os.path.normpath(p)
+            for p in (
+                getattr(mylar, 'CACHE_DIR', None),
+                mylar.CONFIG.CACHE_DIR,
+                ddl_loc,
+                os.path.join(ddl_loc, 'mega') if ddl_loc and ddl_loc != 'None' else None,
+                mylar.CONFIG.MANUAL_PP_FOLDER,
+                mylar.CONFIG.CHECK_FOLDER,
+                '/home/supermanvelo/download/sabnzbd/complete/comics',
+                '/home/supermanvelo/download/sabnzbd/complete/comicsx',
+                '/home/supermanvelo/download/mylar/complete',
+                '/home/supermanvelo/download/mylarx/complete',
+                '/home/supermanvelo/download/mylar/complete/sabnzbd',
+                '/home/supermanvelo/download/mylarx/complete/sabnzbd',
+            )
+            if p and p != 'None'
+        }
+
     def tidyup(self, odir=None, del_nzbdir=False, sub_path=None, cacheonly=False, filename=None):
         # del_nzbdir will remove the original directory location. Must be set to False for manual pp or else will delete manual dir that's provided (if empty).
         # move = cleanup/delete original location (self.nzb_folder) AND cache location (odir) if metatagging is enabled.
@@ -275,11 +297,16 @@ class PostProcessor(object):
                 #if all([os.path.isdir(odir), self.nzb_folder != tmp_folder]) or any([odir.startswith('mylar_'),del_nzbdir is True]):
                     # check to see if the directory is empty or not.
 
+                protected_tidyup_roots = self._protected_working_roots()
+
                 if all([mylar.CONFIG.FILE_OPTS == 'move', self.nzb_name == 'Manual Run', tmp_folder != self.nzb_folder]):
                     if not os.listdir(tmp_folder):
-                        logger.fdebug('%s Tidying up. Deleting sub-folder location : %s' % (self.module, tmp_folder))
-                        shutil.rmtree(tmp_folder)
-                        self._log("Removed temporary directory : %s" % tmp_folder)
+                        if os.path.normpath(tmp_folder) in protected_tidyup_roots:
+                            logger.fdebug('%s Tidying up. Protected working directory %s preserved.' % (self.module, tmp_folder))
+                        else:
+                            logger.fdebug('%s Tidying up. Deleting sub-folder location : %s' % (self.module, tmp_folder))
+                            shutil.rmtree(tmp_folder)
+                            self._log("Removed temporary directory : %s" % tmp_folder)
                     else:
                         if filename is not None:
                             if os.path.isfile(os.path.join(tmp_folder,filename)):
@@ -290,18 +317,21 @@ class PostProcessor(object):
                                     logger.warn('%s [%s] Unable to remove file : %s' % (self.module, e, os.path.join(tmp_folder, filename)))
                                 else:
                                     if not os.listdir(tmp_folder):
-                                       logger.fdebug('%s Tidying up. Deleting original folder location : %s' % (self.module, tmp_folder))
-                                       try:
-                                           shutil.rmtree(tmp_folder)
-                                       except Exception as e:
-                                           logger.warn('%s [%s] Unable to delete original folder location: %s' % (self.module, e, tmp_folder))
+                                       if os.path.normpath(tmp_folder) in protected_tidyup_roots:
+                                           logger.fdebug('%s Tidying up. Protected working directory %s preserved.' % (self.module, tmp_folder))
                                        else:
-                                           logger.fdebug('%s Removed original folder location: %s' % (self.module, tmp_folder))
-                                           self._log("Removed temporary directory : %s" % tmp_folder)
-                                    else:
+                                           logger.fdebug('%s Tidying up. Deleting original folder location : %s' % (self.module, tmp_folder))
+                                           try:
+                                               shutil.rmtree(tmp_folder)
+                                           except Exception as e:
+                                               logger.warn('%s [%s] Unable to delete original folder location: %s' % (self.module, e, tmp_folder))
+                                           else:
+                                               logger.fdebug('%s Removed original folder location: %s' % (self.module, tmp_folder))
+                                               self._log("Removed temporary directory : %s" % tmp_folder)
+                                    elif os.path.normpath(tmp_folder) not in protected_tidyup_roots:
                                         self._log('Failed to remove temporary directory: %s' % tmp_folder)
                                         logger.error('%s %s not empty. Skipping removal of directory - this will either be caught in further post-processing or it will have to be manually deleted.' % (self.module, tmp_folder))
-                        else:
+                        elif os.path.normpath(tmp_folder) not in protected_tidyup_roots:
                             self._log('Failed to remove temporary directory: ' + tmp_folder)
                             logger.error('%s %s not empty. Skipping removal of directory - this will either be caught in further post-processing or it will have to be manually deleted.' % (self.module, tmp_folder))
 
@@ -315,9 +345,12 @@ class PostProcessor(object):
 
                 elif mylar.CONFIG.FILE_OPTS == 'move' and all([del_nzbdir is True, self.nzb_name != 'Manual Run']): #tmp_folder != self.nzb_folder]):
                     if not os.listdir(tmp_folder):
-                        logger.fdebug('%s Tidying up. Deleting original folder location : %s' % (self.module, tmp_folder))
-                        shutil.rmtree(tmp_folder)
-                        self._log("Removed temporary directory : %s" % tmp_folder)
+                        if os.path.normpath(tmp_folder) in protected_tidyup_roots:
+                            logger.fdebug('%s Tidying up. Protected working directory %s preserved.' % (self.module, tmp_folder))
+                        else:
+                            logger.fdebug('%s Tidying up. Deleting original folder location : %s' % (self.module, tmp_folder))
+                            shutil.rmtree(tmp_folder)
+                            self._log("Removed temporary directory : %s" % tmp_folder)
                     else:
                         if filename is not None:
                             if os.path.isfile(os.path.join(tmp_folder,filename)):
@@ -328,8 +361,8 @@ class PostProcessor(object):
                                     logger.warn('%s [%s] Unable to remove file : %s' % (self.module, e, os.path.join(tmp_folder, filename)))
                                 else:
                                     if not os.listdir(tmp_folder):
-                                       if os.path.join(mylar.CONFIG.DDL_LOCATION, 'mega') == tmp_folder:
-                                           logger.fdebug('%s Tidying up. %s sub-directory not being removed as is required for mega ddl' % (self.module, tmp_folder))
+                                       if os.path.normpath(tmp_folder) in protected_tidyup_roots:
+                                           logger.fdebug('%s Tidying up. %s directory not being removed as it is a protected working directory' % (self.module, tmp_folder))
                                        else:
                                            logger.fdebug('%s Tidying up. Deleting original folder location : %s' % (self.module, tmp_folder))
                                            try:
@@ -339,10 +372,10 @@ class PostProcessor(object):
                                            else:
                                                logger.fdebug('%s Removed original folder location: %s' % (self.module, tmp_folder))
                                                self._log("Removed temporary directory : " + tmp_folder)
-                                    else:
+                                    elif os.path.normpath(tmp_folder) not in protected_tidyup_roots:
                                         self._log('Failed to remove temporary directory: ' + tmp_folder)
                                         logger.error('%s %s not empty. Skipping removal of directory - this will either be caught in further post-processing or it will have to be manually deleted.' % (self.module, tmp_folder))
-                        else:
+                        elif os.path.normpath(tmp_folder) not in protected_tidyup_roots:
                             self._log('Failed to remove temporary directory: ' + tmp_folder)
                             logger.error('%s %s not empty. Skipping removal of directory - this will either be caught in further post-processing or it will have to be manually deleted.' % (self.module, tmp_folder))
 
@@ -371,22 +404,7 @@ class PostProcessor(object):
         """Blacklist and clean up CRC/corrupt downloads discovered during Manual Run / FolderCheck."""
         if self.nzb_name not in ('Manual Run', 'Manual+Run'):
             return
-        protected_roots = {
-            os.path.normpath(p)
-            for p in (
-                mylar.CONFIG.MANUAL_PP_FOLDER,
-                mylar.CONFIG.CHECK_FOLDER,
-                mylar.CONFIG.CACHE_DIR,
-                mylar.CONFIG.DDL_LOCATION,
-                '/home/supermanvelo/download/sabnzbd/complete/comics',
-                '/home/supermanvelo/download/sabnzbd/complete/comicsx',
-                '/home/supermanvelo/download/mylar/complete',
-                '/home/supermanvelo/download/mylarx/complete',
-                '/home/supermanvelo/download/mylar/complete/sabnzbd',
-                '/home/supermanvelo/download/mylarx/complete/sabnzbd',
-            )
-            if p and p != 'None'
-        }
+        protected_roots = self._protected_working_roots()
         parent_dir = os.path.normpath(os.path.dirname(full_filename))
         folder_base = os.path.basename(parent_dir)
         clean_folder = re.sub(r'\.\d{1,3}$', '', folder_base)
@@ -888,12 +906,12 @@ class PostProcessor(object):
                     for wv in comicseries:
                         logger.info('Now checking: %s [%s]' % (wv['ComicName'], wv['ComicID']))
                         #do some extra checks in here to ignore these types:
-                        # check for valid issue number - if not, don't even bother checking it
-                        # TODO Not sure why this is here.  If it catches any exception, then it's going to cause problems further down.
-                        try:
-                            tmp_iss = helpers.issue_number_parser(fl['issue_number']).asInt
-                        except Exception as e:
-                            logger.warn('Unable to determine issue number. This is a no-go, Captain [%s]' % (e,))
+                        tmp_iss = None
+                        if fl.get('issue_number') is not None:
+                            try:
+                                tmp_iss = helpers.issue_number_parser(fl['issue_number']).asInt
+                            except Exception as e:
+                                logger.warn('Unable to determine issue number for %s [%s]' % (fl.get('issue_number'), e))
 
                         #check for Paused status /
                         #check for Ended status and 100% completion of issues.
@@ -912,9 +930,12 @@ class PostProcessor(object):
                                 ]
                             )
                         ):
-                            dbcheck = myDB.selectone('SELECT Status FROM issues WHERE ComicID=? and Int_IssueNumber=?', [wv['ComicID'], tmp_iss]).fetchone()
-                            if not dbcheck and mylar.CONFIG.ANNUALS_ON:
-                                dbcheck = myDB.selectone('SELECT Status FROM annuals WHERE ComicID=? and Int_IssueNumber=?', [wv['ComicID'], tmp_iss]).fetchone()
+                            if tmp_iss is not None:
+                                dbcheck = myDB.selectone('SELECT Status FROM issues WHERE ComicID=? and Int_IssueNumber=?', [wv['ComicID'], tmp_iss]).fetchone()
+                                if not dbcheck and mylar.CONFIG.ANNUALS_ON:
+                                    dbcheck = myDB.selectone('SELECT Status FROM annuals WHERE ComicID=? and Int_IssueNumber=?', [wv['ComicID'], tmp_iss]).fetchone()
+                            else:
+                                dbcheck = myDB.selectone("SELECT Status FROM issues WHERE ComicID=? AND Status IN ('Wanted', 'Snatched')", [wv['ComicID']]).fetchone()
                             if dbcheck:
                                 if any([dbcheck[0] == 'Wanted', dbcheck[0] == 'Snatched']):
                                     logger.fdebug('Series is 100%s complete, but specific issue %s matched up to a %s status. Let\'s Go!' % ('%', tmp_iss, dbcheck[0]))
@@ -2334,18 +2355,7 @@ class PostProcessor(object):
                 if len(manual_list) == 0 and len(manual_arclist) == 0:
                     if self.issueid is not None and self.nzb_name not in ('Manual Run', 'Manual+Run') and len(ppinfo) == 0:
                         logger.warn('%s Direct issueid %s post-processing rejected all files in %s; marking Failed and cleaning staging folder.' % (module, self.issueid, self.nzb_folder))
-                        protected_roots = {
-                            os.path.normpath(p)
-                            for p in (
-                                mylar.CONFIG.MANUAL_PP_FOLDER,
-                                mylar.CONFIG.CHECK_FOLDER,
-                                mylar.CONFIG.CACHE_DIR,
-                                mylar.CONFIG.DDL_LOCATION,
-                                '/home/supermanvelo/download/sabnzbd/complete/comics',
-                                '/home/supermanvelo/download/sabnzbd/complete/comicsx',
-                            )
-                            if p and p != 'None'
-                        }
+                        protected_roots = self._protected_working_roots()
                         target_rm = os.path.normpath(self.nzb_folder) if self.nzb_folder else None
                         if target_rm and os.path.isdir(target_rm) and target_rm not in protected_roots:
                             shutil.rmtree(target_rm, ignore_errors=True)

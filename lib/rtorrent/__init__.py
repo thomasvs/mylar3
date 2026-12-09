@@ -185,6 +185,7 @@ class RTorrent:
             getattr(p, func_name)(magneturl)
 
         magnet = False
+        torrent = False
         if verify_load:
             i = 0
             torrent = None
@@ -211,44 +212,52 @@ class RTorrent:
                     time.sleep(1)
                     i += 1
 
-        if self.client_version >= (0, 9, 7):
-            # If torrent hasn't been defined, sleep for a second and check again.
-            if not magnet:
-                time.sleep(1)
-                i += 1
-            # This bit waits for the magnet to be resolved into an actual
-            # torrent, and then starts it.
-            torrent = False
-        else:
-            # Resolve magnet to torrent
-            torrent.start()
-            assert info_hash in [t.info_hash for t in self.torrents],\
-                "Adding magnet was unsuccessful."
-
-        i = 0
-        while i < verify_retries:
             if self.client_version >= (0, 9, 7):
-                for t in self.get_torrents():
-                    if t.info_hash == info_hash:
-                        if str(info_hash) not in str(t.name):
-                            torrent = t
-                            torrent.start()
-                            i += 999
-                            break
-                if not torrent:
+                # If torrent hasn't been defined, sleep for a second and check again.
+                if not magnet:
                     time.sleep(1)
                     i += 1
-
+                # This bit waits for the magnet to be resolved into an actual
+                # torrent, and then starts it.
+                torrent = False
             else:
-                for torrent in self.get_torrents():
-                    if torrent.info_hash == info_hash:
-                        if str(info_hash) not in str(torrent.name):
-                            time.sleep(1)
-                            i += 1
+                # Resolve magnet to torrent
+                torrent.start()
+                assert info_hash in [t.info_hash for t in self.torrents],\
+                    "Adding magnet was unsuccessful."
 
-        if self.client_version >= (0, 9, 7):
-            assert info_hash in [t.info_hash for t in self.torrents],\
-                "Adding magnet was unsuccessful."
+            i = 0
+            while i < verify_retries:
+                if self.client_version >= (0, 9, 7):
+                    for t in self.get_torrents():
+                        if t.info_hash == info_hash:
+                            if str(info_hash) not in str(t.name):
+                                torrent = t
+                                torrent.start()
+                                i += 999
+                                break
+                    if not torrent:
+                        time.sleep(1)
+                        i += 1
+                else:
+                    for torrent in self.get_torrents():
+                        if torrent.info_hash == info_hash:
+                            if str(info_hash) not in str(torrent.name):
+                                time.sleep(1)
+                                i += 1
+
+            if self.client_version >= (0, 9, 7):
+                assert info_hash in [t.info_hash for t in self.torrents],\
+                    "Adding magnet was unsuccessful."
+        else:
+            for _ in range(verify_retries):
+                for t in self.get_torrents():
+                    if t.info_hash == info_hash:
+                        torrent = t
+                        break
+                if torrent:
+                    break
+                time.sleep(1)
 
         return(torrent)
 
