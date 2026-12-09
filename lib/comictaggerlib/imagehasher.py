@@ -49,7 +49,7 @@ class ImageHasher(object):
     def average_hash(self):
         try:
             image = self.image.resize(
-                (self.width, self.height), Image.ANTIALIAS).convert("L")
+                (self.width, self.height), Image.LANCZOS).convert("L")
         except Exception as e:
             sys.exc_clear()
             print("average_hash error:", e)
