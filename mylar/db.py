@@ -74,7 +74,7 @@ class DBConnection:
     def __init__(self, filename="mylar.db"):
 
         self.filename = filename
-        self.connection = sqlite3.connect(dbFilename(filename), timeout=20)
+        self.connection = sqlite3.connect(dbFilename(filename), timeout=20, isolation_level=None)
         self.connection.row_factory = sqlite3.Row
         self.queue = mylarQueue
 
