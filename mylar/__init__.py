@@ -407,7 +407,7 @@ def initialize(config_file):
 
             if update_imprints is True:
                 PUBLISHER_IMPRINTS = None
-                req_pub = requests.get('https://mylarcomics.github.io/publisher_imprints/imprints.json', verify=True)
+                req_pub = requests.get('https://mylarcomics.github.io/publisher_imprints/imprints.json', verify=True, timeout=10)
                 try:
                     json_pub = req_pub.json()
                     with open(pub_path, 'w', encoding='utf-8') as outfile:
@@ -417,6 +417,7 @@ def initialize(config_file):
                 except Exception as e:
                     logger.error('Unable to write imprints.json to %s. Error returned: %s' % (pub_path, e))
                 else:
+                    PUBLISHER_IMPRINTS = json_pub
                     logger.fdebug('Successfully written imprints.json file to %s' % pub_path)
 
         except Exception as e:

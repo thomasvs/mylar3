@@ -1137,7 +1137,7 @@ def get_imprint_volume_and_booktype(series, comicyear, publisher, firstissueid, 
     if series is True:
         # this is a really crappy way to do it - it works, but meh.
         try:
-            for k,v in mylar.PUBLISHER_IMPRINTS.items():
+            for k,v in (mylar.PUBLISHER_IMPRINTS or {}).items():
                 if k == 'publishers':
                     for b in v:
                         for d,e in b.items():
