@@ -2200,9 +2200,10 @@ def issue_find_ids(ComicName, ComicID, pack, IssueNumber, pack_id):
                 #logger.fdebug('plist: %s' % plist)
             else:
                 #logger.fdebug('starting single: %s' % pl)
-                if not [x for x in plist if x == int(pl)]:
+                val_pl = float(pl) if '.' in pl else int(pl)
+                if not [x for x in plist if x == val_pl]:
                     #logger.fdebug('single not present')
-                    plist.append(int(pl))
+                    plist.append(val_pl)
             #logger.fdebug('plist:%s' % plist)
 
         for pi in plist:

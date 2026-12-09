@@ -313,7 +313,8 @@ def search_init(
                                    torznab_host[0] not in searchprov.keys(),
                                ]
                         ):
-                            searchprov[torznab_host[0]] = ({'id': mylar.PROVIDER_START_ID+1, 'type': 'torznab', 'lastrun': 0, 'active': True, 'hits': 0})
+                            mylar.PROVIDER_START_ID += 1
+                            searchprov[torznab_host[0]] = ({'id': mylar.PROVIDER_START_ID, 'type': 'torznab', 'lastrun': 0, 'active': True, 'hits': 0})
                             fnd = True
                         elif all(
                                  [
@@ -343,7 +344,8 @@ def search_init(
                                    newznab_host[0] not in searchprov.keys(),
                                ]
                         ):
-                            searchprov[newznab_host[0]] = ({'id': mylar.PROVIDER_START_ID+1, 'type': 'newznab', 'lastrun': 0, 'active': True, 'hits': 0})
+                            mylar.PROVIDER_START_ID += 1
+                            searchprov[newznab_host[0]] = ({'id': mylar.PROVIDER_START_ID, 'type': 'newznab', 'lastrun': 0, 'active': True, 'hits': 0})
                             fnd = True
                         elif all(
                                  [
@@ -361,7 +363,8 @@ def search_init(
                     newznab_host = None
                     torznab_host = None
                     if prov_order[prov_count].lower() not in searchprov.keys():
-                        searchprov[prov_order[prov_count].lower()] = ({'id': mylar.PROVIDER_START_ID+1, 'type': prov_order[prov_count].lower(), 'lastrun': 0, 'active': True, 'hits': 0})
+                        mylar.PROVIDER_START_ID += 1
+                        searchprov[prov_order[prov_count].lower()] = ({'id': mylar.PROVIDER_START_ID, 'type': prov_order[prov_count].lower(), 'lastrun': 0, 'active': True, 'hits': 0})
                     else:
                         searchprov[prov_order[prov_count].lower()]['active'] = True
 
@@ -437,10 +440,6 @@ def search_init(
                                 logger.fdebug("findit = found!")
                                 break
 
-                if findit['status'] is True:
-                    #logger.fdebug("findit = found!")
-                    break
-
                 if all(
                        [
                            not provider_blocked,
@@ -460,7 +459,7 @@ def search_init(
                     current_prov[newznab_host[0].rstrip()] = current_prov.pop('newznab')
                 elif current_prov.get('torznab'):
                     current_prov[torznab_host[0].rstrip()] = current_prov.pop('torznab')
-                if manual is not True:
+                if manual is not True and findit['status'] is False:
                     if tmp_IssueNumber is not None:
                         issuedisplay = tmp_IssueNumber
                     else:
@@ -517,6 +516,8 @@ def search_init(
                #current_prov[list(current_prov.keys())[0]]['lastrun'] = findit['lastrun']
             current_prov[list(current_prov.keys())[0]]['active'] = False
             logger.info('setting took. Current provider is: %s' % (current_prov,))
+            if findit['status'] is True:
+                break
 
 
         srchloop += 1
@@ -4021,6 +4022,7 @@ def IssueTitleCheck(
     return
 
 def generate_id(nzbprov, link, comicname):
+    nzbid = None
     #logger.fdebug('[type:%s][%s] generate_id - link: %s' % (type(nzbprov), nzbprov, link))
     if type(nzbprov) != str:
         # provider_stat is being passed in - use the type field to get the basics.
@@ -4086,6 +4088,8 @@ def generate_id(nzbprov, link, comicname):
                 ):
                     nzbid = im
                     break
+            if nzbid is None:
+                nzbid = re.sub('.torrent', '', idtmp.name).rstrip() if idtmp.parts else link
         else:
             idpos = idtmp.find('&')
             nzbid = re.sub('id=', '', idtmp[:idpos]).strip()
@@ -4157,7 +4161,7 @@ def check_the_search_delay(manual=False):
     ):
         pause_the_search = 30  # in seconds
     elif str(mylar.CONFIG.SEARCH_DELAY).isdigit() and manual is False:
-        pause_the_search = int(mylar.CONFIG.SEARCH_DELAY) * 60
+        pause_the_search = 5
     else:
         logger.warn(
             'Check Search Delay - invalid numerical given.'

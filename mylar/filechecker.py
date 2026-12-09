@@ -921,7 +921,7 @@ class FileChecker(object):
                 if len(possible_issuenumbers) > 0:
                     for x in possible_years:
                         logger.fdebug('yearposition[%s] -- dc[position][%s]' % (yearposition, x['yearposition']))
-                        if yearposition < x['yearposition']:
+                        if (yearposition or 0) < x['yearposition']:
                             if all([len(possible_issuenumbers) == 1, possible_issuenumbers[0]['number'] == x['year'], x['yearposition'] != possible_issuenumbers[0]['position']]):
                                 logger.fdebug('issue2year is true')
                                 issue2year = True
@@ -1639,6 +1639,7 @@ class FileChecker(object):
         comic_ext = ('.cbr','.cbz','.cb7','.pdf')
         comic_ext = tuple(x for x in comic_ext if x not in mylar.CONFIG.IGNORE_SEARCH_WORDS)
 
+        logger.info('traversing directory %s' % dir)
         if all([mylar.CONFIG.ENABLE_TORRENTS is True, self.pp_mode is True]):
             from mylar import db
             myDB = db.DBConnection()
@@ -1648,7 +1649,8 @@ class FileChecker(object):
                 pp_crclist.append({'IssueID':   pp['IssueID'],
                                    'crc':       pp['crc']})
 
-        for dirname, subs, files in os.walk(dir):
+        for dirname, subs, files in os.walk(dir, followlinks=True):
+            logger.debug('os.walk into %s' % dirname)
 
             for fname in files:
                 if dirname == dir:

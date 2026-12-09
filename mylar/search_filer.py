@@ -817,6 +817,18 @@ class search_check(object):
                 '[PACK-QUEUE] %s Pack detected for %s.'
                 % (nzbprov, entry['filename'])
             )
+            if entry.get('year'):
+                pack_years = [int(y) for y in re.findall(r'\b(19\d{2}|20\d{2})\b', str(entry['year']))]
+                if pack_years:
+                    min_py = min(pack_years) - 1
+                    max_py = max(pack_years) + 1
+                    target_years = [int(y) for y in (SeriesYear, ComicYear) if y is not None and str(y).isdigit()]
+                    if target_years and not any(min_py <= ty <= max_py for ty in target_years):
+                        logger.fdebug(
+                            '[PACK-QUEUE] Pack year %s does not match series/issue year %s. Skipping.'
+                            % (entry['year'], target_years)
+                        )
+                        return None
 
             # find the pack range.
             pack_issuelist = None
@@ -1030,7 +1042,7 @@ class search_check(object):
                     else:
                         try:
                             logger.fdebug('title_id: %s' % (entry['id'],))
-                            if 'details' in entry['id']:
+                            if 'details' in entry['id'] or 'guid=' in entry['id']:
                                 nzbid = search.generate_id(provider_stat, entry['id'], ComicName)
                             else:
                                 nzbid = search.generate_id(provider_stat, entry['link'], ComicName)

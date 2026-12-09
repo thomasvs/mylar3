@@ -2051,7 +2051,7 @@ class Config(object):
         for item in value:
             for i in item:
                 try:
-                    if value.index(i) == 4:
+                    if item.index(i) == 4:
                         ib = i
                         if ',' in ib:
                             ib = re.sub(',', '#', ib).strip()

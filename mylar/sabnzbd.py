@@ -217,6 +217,25 @@ class SABnzbd(object):
                         self.remove_history(hq['nzo_id'], hq['status'])
                         break
 
+                    elif os.path.isdir(hq['storage']):
+                        logger.fdebug('directory location found @ %s' % hq['storage'])
+                        comic_files = [
+                            f for f in os.listdir(hq['storage'])
+                            if f.lower().endswith(('.cbz', '.cbr', '.cb7', '.pdf'))
+                        ]
+                        found_name = comic_files[0] if len(comic_files) == 1 else ntpath.basename(hq['storage'])
+                        found = {'status':   True,
+                                 'name':     found_name,
+                                 'location': hq['storage'],
+                                 'failed':   False,
+                                 'issueid':  nzbinfo['issueid'],
+                                 'comicid':  nzbinfo['comicid'],
+                                 'apicall':  True,
+                                 'ddl':      False,
+                                 'download_info': nzbinfo['download_info']}
+                        self.remove_history(hq['nzo_id'], hq['status'])
+                        break
+
                     elif all([mylar.CONFIG.SAB_TO_MYLAR, mylar.CONFIG.SAB_DIRECTORY is not None, mylar.CONFIG.SAB_DIRECTORY != 'None']):
                         try:
                             np = cdh_mapping.CDH_MAP(hq['storage'], sab=True)
@@ -258,16 +277,18 @@ class SABnzbd(object):
                     #get the stage / error message and see what we can do
                     stage = hq['stage_log']
                     logger.fdebug('stage: %s' % (stage,))
+                    moving_error = False
                     for x in stage:
                         if 'Failed' in x['actions'] and any([x['name'] == 'Unpack', x['name'] == 'Repair']):
                             if 'moving' in x['actions']:
+                                moving_error = True
                                 logger.warn('There was a failure in SABnzbd during the unpack/repair phase that caused a failure: %s' % x['actions'])
                             else:
                                 logger.warn('Failure occured during the Unpack/Repair phase of SABnzbd. This is probably a bad file: %s' % x['actions'])
-                                if mylar.FAILED_DOWNLOAD_HANDLING is True:
+                                if mylar.CONFIG.FAILED_DOWNLOAD_HANDLING is True:
                                     found = {'status':   True,
                                              'name':     re.sub('.nzb', '', hq['nzb_name']).strip(),
-                                             'location': os.path.abspath(os.path.join(hq['storage'], os.pardir)),
+                                             'location': os.path.abspath(os.path.join(hq['storage'], os.pardir)) if hq.get('storage') else None,
                                              'failed':   True,
                                              'issueid':  nzbinfo['issueid'],
                                              'comicid':  nzbinfo['comicid'],
@@ -276,6 +297,18 @@ class SABnzbd(object):
                                              'download_info': nzbinfo['download_info']}
                             self.remove_history(hq['nzo_id'], hq['status'])
                             break
+                    if found['status'] is False and not moving_error and mylar.CONFIG.FAILED_DOWNLOAD_HANDLING is True:
+                        logger.warn('SABnzbd job %s failed before unpack/repair. Triggering Failed Download Handling.' % hq['nzb_name'])
+                        found = {'status':   True,
+                                 'name':     re.sub('.nzb', '', hq['nzb_name']).strip(),
+                                 'location': os.path.abspath(os.path.join(hq['storage'], os.pardir)) if hq.get('storage') else None,
+                                 'failed':   True,
+                                 'issueid':  nzbinfo['issueid'],
+                                 'comicid':  nzbinfo['comicid'],
+                                 'apicall':  True,
+                                 'ddl':      False,
+                                 'download_info': nzbinfo['download_info']}
+                        self.remove_history(hq['nzo_id'], hq['status'])
                     if found['status'] is False:
                         self.remove_history(hq['nzo_id'], hq['status'])
                         return {'status': 'failed_in_sab', 'failed': False}

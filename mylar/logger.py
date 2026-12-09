@@ -43,7 +43,7 @@ except AttributeError:
 LOG_LANG = language
 LOG_CHARSET = charset
 
-if not LOG_LANG.startswith('en'):
+if LOG_LANG and not LOG_LANG.startswith(('en', 'C', 'POSIX')):
     # Simple rotating log handler that uses RotatingFileHandler
     class RotatingLogger(object):
 
@@ -176,6 +176,12 @@ if not LOG_LANG.startswith('en'):
         mylar_log.log(message, 'WARNING', *args, **kwargs)
 
     def error(message, *args, **kwargs):
+        mylar_log.log(message, 'ERROR', *args, **kwargs)
+
+    warning = warn
+    message = info
+
+    def exception(message, *args, **kwargs):
         mylar_log.log(message, 'ERROR', *args, **kwargs)
 
     def safe_unicode(obj, *args):

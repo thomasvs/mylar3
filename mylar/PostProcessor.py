@@ -980,11 +980,18 @@ class PostProcessor(object):
                             continue
                         else:
                             try:
-                                if (any([cs['WatchValues']['Type'] == 'TPB', cs['WatchValues']['Type'] == 'HC', cs['WatchValues']['Type'] == 'GN']) and cs['WatchValues']['Total'] > 1) or all([cs['WatchValues']['Type'] == 'One-Shot', cs['WatchValues']['Total'] == 1]):
+                                if any([cs['WatchValues']['Type'] == 'TPB', cs['WatchValues']['Type'] == 'HC', cs['WatchValues']['Type'] == 'GN']) and cs['WatchValues']['Total'] > 1:
                                     if watchmatch['series_volume'] is not None:
                                         just_the_digits = re.sub(r'[^0-9]', '', watchmatch['series_volume']).strip()
-                                    else:
+                                    elif watchmatch['justthedigits'] is not None:
                                         just_the_digits = re.sub(r'[^0-9.\-\u00BC-\u00BE\u2150-\u215E\u221E]', '', watchmatch['justthedigits']).strip()
+                                    else:
+                                        just_the_digits = None
+                                elif all([cs['WatchValues']['Type'] == 'One-Shot', cs['WatchValues']['Total'] == 1]):
+                                    if watchmatch['justthedigits'] is not None:
+                                        just_the_digits = re.sub(r'[^0-9.\-\u00BC-\u00BE\u2150-\u215E\u221E]', '', watchmatch['justthedigits']).strip()
+                                    else:
+                                        just_the_digits = None
                                 else:
                                     just_the_digits = watchmatch['justthedigits']
                             except Exception as e:
@@ -1029,6 +1036,12 @@ class PostProcessor(object):
                                 if temploc is not None:
                                     fcdigit = helpers.issue_number_parser(temploc).asInt
                                     issuechk = myDB.select("SELECT * from issues WHERE ComicID=? AND Int_IssueNumber=?", [cs['ComicID'], fcdigit])
+                                    if not issuechk and cs['WatchValues']['Total'] == 1 and fcdigit == 1000:
+                                        sole_issues = myDB.select("SELECT * from issues WHERE ComicID=?", [cs['ComicID']])
+                                        if sole_issues and len(sole_issues) == 1:
+                                            issuechk = sole_issues
+                                            fcdigit = sole_issues[0]['Int_IssueNumber']
+                                            temploc = sole_issues[0]['Issue_Number']
                                 else:
                                     fcdigit = None
                                     issuechk = myDB.select("SELECT * from issues WHERE ComicID=?", [cs['ComicID']])
@@ -1126,7 +1139,11 @@ class PostProcessor(object):
                                             datematch = "False"
 
                                     if int(watch_issueyear) != int(watchmatch['issue_year']):
-                                        if int(monthval[5:7]) == 11 or int(monthval[5:7]) == 12:
+                                        cover_year = str(isc['IssueDate'])[:4] if isc['IssueDate'] and isc['IssueDate'] != '0000-00-00' else None
+                                        if cover_year and cover_year.isdigit() and int(cover_year) == int(watchmatch['issue_year']):
+                                            logger.fdebug('%s[ISSUE-VERIFY] Cover IssueDate year %s matches filename year %s' % (module, cover_year, watchmatch['issue_year']))
+                                            datematch = "True"
+                                        elif int(monthval[5:7]) in (9, 10, 11, 12):
                                             issyr = int(monthval[:4]) + 1
                                             logger.fdebug('%s[ISSUE-VERIFY] IssueYear (issyr) is %s' % (module, issyr))
                                             datechkit = True
@@ -1164,9 +1181,10 @@ class PostProcessor(object):
                                         as_d = filechecker.FileChecker(watchcomic=watchmatch['series_name'])
                                         as_dinfo = as_d.dynamic_replace(watchmatch['series_name'])
                                         tmpseriesname = as_dinfo['mod_seriesname']
-                                        if all([mylar.CONFIG.ANNUALS_ON, 'annual' in tmpseriesname.lower(), 'annual' not in cs['DynamicName']]) or all([mylar.CONFIG.ANNUALS_ON, 'special' in tmpseriesname.lower()]):
+                                        if all([mylar.CONFIG.ANNUALS_ON, 'annual' in tmpseriesname.lower(), 'annual' not in cs['DynamicName']]):
                                             tmpseriesname = re.sub('2021annual', '', tmpseriesname, flags=re.I).strip()
                                             tmpseriesname = re.sub('annual', '', tmpseriesname, flags=re.I).strip()
+                                        if all([mylar.CONFIG.ANNUALS_ON, 'special' in tmpseriesname.lower(), 'special' not in cs['DynamicName']]):
                                             tmpseriesname = re.sub('special', '', tmpseriesname, flags=re.I).strip()
                                         dynamic_seriesname = re.sub(r'[\|\s]','', tmpseriesname.lower()).strip()
 
@@ -1183,9 +1201,10 @@ class PostProcessor(object):
                                                 logger.fdebug('test matched to ComicID: %s' % (cs['ComicID']))
                                                 week_comic = test[0]
                                                 week_dynamicname = test[1]
-                                                if all([mylar.CONFIG.ANNUALS_ON, 'annual' in week_dynamicname.lower(), 'annual' not in dynamic_seriesname]) or all([mylar.CONFIG.ANNUALS_ON, 'special' in week_dynamicname.lower()]):
+                                                if all([mylar.CONFIG.ANNUALS_ON, 'annual' in week_dynamicname.lower(), 'annual' not in dynamic_seriesname]):
                                                     week_dynamicname = re.sub('2021annual', '', week_dynamicname, flags=re.I).strip()
                                                     week_dynamicname = re.sub('annual', '', week_dynamicname, flags=re.I).strip()
+                                                if all([mylar.CONFIG.ANNUALS_ON, 'special' in week_dynamicname.lower(), 'special' not in dynamic_seriesname]):
                                                     week_dynamicname = re.sub('special', '', week_dynamicname, flags=re.I).strip()
                                                 week_issue = test[2]
                                                 week_intissue = helpers.issue_number_parser(week_issue).asInt
@@ -1230,7 +1249,7 @@ class PostProcessor(object):
                                                         popit = myDB.select("SELECT * FROM sqlite_master WHERE name='weekly' and type='table'")
                                                         if popit:
                                                             w_results = myDB.select("SELECT * from weekly WHERE weeknumber=? AND year=?", [rls_weeknumber,rls_weekyear])
-                                                            if len(w_results) == 0:
+                                                            if len(w_results) == 0 or len(watchvals) == 1:
                                                                 # if the week doesn't exist, let it pass... (or we can possibly force recreate?)
                                                                 second_check = True
                                         else:
@@ -1287,7 +1306,11 @@ class PostProcessor(object):
                                         else:
                                             logger.fdebug('%s[ISSUE-VERIFY][Issue Year FAILURE] Issue Year of %s does NOT match the year found in the filename of : %s' % (module, watch_issueyear, watchmatch['issue_year']))
                                             logger.fdebug('%s[ISSUE-VERIFY] Checking against complete date to see if month published could allow for different publication year.' % module)
-                                            if issyr is not None:
+                                            cover_year = str(isc['IssueDate'])[:4] if isc['IssueDate'] and isc['IssueDate'] != '0000-00-00' else None
+                                            if cover_year and cover_year.isdigit() and int(cover_year) == int(watchmatch['issue_year']):
+                                                logger.fdebug('%s[ISSUE-VERIFY][Issue Year MATCH] Cover IssueDate year %s matches filename year %s' % (module, cover_year, watchmatch['issue_year']))
+                                                datematch = 'True'
+                                            elif issyr is not None:
                                                 if int(issyr) != int(watchmatch['issue_year']):
                                                     logger.fdebug('%s[ISSUE-VERIFY][Issue Year FAILURE] Modified Issue year of %s is before the modified issue year of %s' % (module, issyr, watchmatch['issue_year']))
                                                 else:
@@ -2021,6 +2044,10 @@ class PostProcessor(object):
                             newVal = {"Status":       "Downloaded",
                                       "Location":     grab_dst}
                         else:
+                            if any([mylar.CONFIG.FILE_OPTS == 'move', mylar.CONFIG.FILE_OPTS == 'copy']):
+                                self.tidyup(os.path.dirname(orig_filename), True, filename=os.path.basename(orig_filename))
+                            myDB.action('DELETE from nzblog WHERE IssueID=? AND SARC=?', ['S' + str(ml['IssueArcID']),ml['StoryArc']])
+                            myDB.action('DELETE from nzblog WHERE IssueID=? AND SARC=?', [ml['IssueArcID'],ml['StoryArc']])
                             newVal = {"Status":       "Downloaded",
                                       "Location":     ml['ComicLocation']}
                         ctrlVal = {"IssueArcID":  ml['IssueArcID']}
@@ -2221,6 +2248,29 @@ class PostProcessor(object):
                 annualtype = None
                 issuenumOG = None
                 if len(manual_list) == 0 and len(manual_arclist) == 0:
+                    if self.issueid is not None and self.nzb_name not in ('Manual Run', 'Manual+Run') and len(ppinfo) == 0:
+                        logger.warn('%s Direct issueid %s post-processing rejected all files in %s; marking Failed and cleaning staging folder.' % (module, self.issueid, self.nzb_folder))
+                        protected_roots = {
+                            os.path.normpath(p)
+                            for p in (
+                                mylar.CONFIG.MANUAL_PP_FOLDER,
+                                mylar.CONFIG.CHECK_FOLDER,
+                                mylar.CONFIG.CACHE_DIR,
+                                mylar.CONFIG.DDL_LOCATION,
+                                '/home/supermanvelo/download/sabnzbd/complete/comics',
+                                '/home/supermanvelo/download/sabnzbd/complete/comicsx',
+                            )
+                            if p and p != 'None'
+                        }
+                        target_rm = os.path.normpath(self.nzb_folder) if self.nzb_folder else None
+                        if target_rm and os.path.isdir(target_rm) and target_rm not in protected_roots:
+                            shutil.rmtree(target_rm, ignore_errors=True)
+                        if mylar.APILOCK is True:
+                            mylar.APILOCK = False
+                        self.valreturn.append({"self.log": self.log,
+                                               "mode": 'fail',
+                                               "annchk": 'no'})
+                        return self.queue.put(self.valreturn)
                     if self.nzb_name == 'Manual Run':
                         logger.info('%s No matches for Manual Run ... exiting.' % module)
                     if mylar.APILOCK is True:
