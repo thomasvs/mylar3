@@ -1,5 +1,6 @@
 import os
 import re
+import time
 from urllib.parse import urlparse
 
 from lib.rtorrent import RTorrent
@@ -134,11 +135,20 @@ class TorrentClient(object):
 
         if filepath.startswith('magnet'):
             logger.fdebug('torrent magnet link set to : ' + filepath)
-            torrent_hash = re.findall('urn:btih:([\w]{32,40})', filepath)[0].upper()
+            torrent_hash = helpers.normalize_torrent_hash(filepath)
+            if not torrent_hash:
+                logger.error('Unable to parse btih hash from magnet link: %s', filepath)
+                return False
             # Send request to rTorrent
             try:
                 #cannot verify_load magnet as it might take a very very long time for it to retrieve metadata
-                torrent = self.conn.load_magnet(filepath, torrent_hash, verify_load=True)
+                torrent = self.conn.load_magnet(filepath, torrent_hash, verify_load=False)
+                if not torrent:
+                    for _ in range(5):
+                        torrent = self.find_torrent(torrent_hash)
+                        if torrent:
+                            break
+                        time.sleep(1)
                 if not torrent:
                     logger.error('Unable to find the torrent, did it fail to load?')
                     return False
@@ -171,8 +181,11 @@ class TorrentClient(object):
             logger.fdebug('Setting label for torrent to : ' + mylar.CONFIG.RTORRENT_LABEL)
 
         if mylar.CONFIG.RTORRENT_DIRECTORY is not None:
-            torrent.set_directory(mylar.CONFIG.RTORRENT_DIRECTORY)
-            logger.fdebug('Setting directory for torrent to : ' + mylar.CONFIG.RTORRENT_DIRECTORY)
+            try:
+                torrent.set_directory(mylar.CONFIG.RTORRENT_DIRECTORY)
+                logger.fdebug('Setting directory for torrent to : ' + mylar.CONFIG.RTORRENT_DIRECTORY)
+            except Exception as err:
+                logger.warn('Unable to set directory on torrent yet (%s); continuing.', err)
 
         logger.info('Successfully loaded torrent.')
 
