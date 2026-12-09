@@ -1325,17 +1325,23 @@ def torsend2client(seriesname, issue, seriesyear, linkit, site, pubhash=None):
                     linkit = filepath = url
                     logger.fdebug('Grabbed magnet link: %s' + linkit)
                 else:
-                    r = scraper.get(url, params=payload, verify=verify, stream=True, headers=headers, allow_redirects=False)
-                    if r.status_code in REDIRECT_STATUS_CODES:
-                        redir_url = r.headers['Location']
+                    cur_url = url
+                    cur_params = payload
+                    for _ in range(5):
+                        r = scraper.get(cur_url, params=cur_params, verify=verify, stream=True, headers=headers, allow_redirects=False)
+                        cur_params = None
+                        if r.status_code not in REDIRECT_STATUS_CODES:
+                            break
+                        redir_url = urllib.parse.urljoin(cur_url, r.headers.get('Location', ''))
                         if redir_url.startswith('magnet'):
                             logger.info("Got a magnet url from redirect.")
                             linkit = filepath = redir_url
-                            logger.fdebug('Grabbed magnet link: %s' + linkit)
-                        else:
-                            r = scraper.get(redir_url, stream=True)
+                            logger.fdebug('Grabbed magnet link: %s' % linkit)
+                            break
+                        cur_url = redir_url
         except Exception as e:
             logger.warn('Error fetching data from %s (%s): %s' % (site, url, e))
+            return "fail"
         #    if site == '32P':
         #        logger.info('[TOR2CLIENT-32P] Retrying with 32P')
         #        if mylar.CONFIG.MODE_32P == 1:

@@ -216,12 +216,7 @@ def search_init(
                         if helpers.issue_number_parser(IssueNumber).asInt != helpers.issue_number_to_int(1, None):
                             cmloopit = None
             if cmloopit is None:
-                if len(c_number) == 1:
-                    cmloopit = 3
-                elif len(c_number) == 2:
-                    cmloopit = 2
-                else:
-                    cmloopit = 1
+                cmloopit = _compute_cmloopit(findcomiciss, c_number)
         logger.info('cmloopit: %s' % cmloopit)
         chktpb = 0
         if any([booktype == 'TPB', booktype =='HC', booktype == 'GN']):
@@ -1135,7 +1130,7 @@ def NZB_SEARCH(
                         except Exception as e:
                             logger.warn(
                                 'Unable to disable https warnings. Expect some spam if'
-                                'using https nzb providers.' % e
+                                'using https nzb providers: %s' % e
                             )
 
                     elif findurl.startswith('http:') and verify is True:
@@ -1165,43 +1160,44 @@ def NZB_SEARCH(
                         is_info['foundc']['status'] = False
                         break
                     except requests.exceptions.ConnectionError as e:
+                        exc_errno = getattr(e, 'errno', None) or getattr(getattr(e, '__cause__', None), 'errno', None)
                         logger.warn(
                             'Connection error trying to retrieve data from %s: %s'
                             % (nzbprov, e)
                         )
-                        logger.warn(
-                            '[%s]Connection error trying to retrieve data from %s: %s'
-                            % (errno, nzbprov, e)
-                        )
-                        if any(
-                            [
-                                errno.ETIMEDOUT,
-                                errno.ECONNREFUSED,
-                                errno.EHOSTDOWN,
-                                errno.EHOSTUNREACH,
-                            ]
+                        if exc_errno in (
+                            errno.ETIMEDOUT,
+                            errno.ECONNREFUSED,
+                            errno.EHOSTDOWN,
+                            errno.EHOSTUNREACH,
                         ):
                             helpers.disable_provider(tmpprov, 'Connection Refused.')
                         is_info['foundc']['status'] = False
                         break
                     except requests.exceptions.RequestException as e:
+                        resp_status = getattr(getattr(e, 'response', None), 'status_code', None)
+                        exc_errno = getattr(e, 'errno', None) or getattr(getattr(e, '__cause__', None), 'errno', None)
+                        err_tag = f'HTTP {resp_status}' if resp_status is not None else f'errno {exc_errno}'
                         logger.warn(
                             '[%s]General Error fetching data from %s: %s'
-                            % (errno.errorcode, nzbprov, e)
+                            % (err_tag, nzbprov, e)
                         )
-                        if any(
-                            [
-                                errno.ETIMEDOUT,
-                                errno.ECONNREFUSED,
-                                errno.EHOSTDOWN,
-                                errno.EHOSTUNREACH,
-                            ]
+                        if resp_status == 429:
+                            helpers.disable_provider(tmpprov, 'HTTP 429 Too Many Requests')
+                            logger.warn(
+                                'Aborting search due to Provider rate limit (429)'
+                            )
+                        elif exc_errno in (
+                            errno.ETIMEDOUT,
+                            errno.ECONNREFUSED,
+                            errno.EHOSTDOWN,
+                            errno.EHOSTUNREACH,
                         ):
                             helpers.disable_provider(tmpprov, 'Connection Refused.')
                             logger.warn(
                                 'Aborting search due to Provider unavailability'
                             )
-                            is_info['foundc']['status'] = False
+                        is_info['foundc']['status'] = False
                         break
                     is_info['foundc']['lastrun'] = time.time()
                     logger.info('setting lastrun for %s to %s' % (is_info['foundc']['provider'], time.ctime(is_info['foundc']['lastrun'])))
@@ -2150,12 +2146,7 @@ def searchforissue(issueid=None, new=False, rsschecker=None, manual=False):
                                             if helpers.issue_number_parser(xr['Issue_Number']).asInt != helpers.issue_number_to_int(1,None):
                                                 cmloopit = None
                                 if cmloopit is None:
-                                    if len(c_number) == 1:
-                                        cmloopit = 3
-                                    elif len(c_number) == 2:
-                                        cmloopit = 2
-                                    else:
-                                        cmloopit = 1
+                                    cmloopit = _compute_cmloopit(findcomiciss, c_number)
 
                             is_info = {'ComicName': xr['ComicName'],
                                        'nzbprov': nzbprov,
@@ -4335,6 +4326,17 @@ def searchforissue_checker(issueid, storedate, issuedate, digitaldate, info):
         return {'status': True, 'reason': None}
     else:
         return {'status': False, 'reason': 'invalid issueid'}
+
+def _compute_cmloopit(findcomiciss, c_number):
+    """Determine Newznab/Torznab padding iterations; skip 000/00 padding for fractional or infinity issues."""
+    if findcomiciss and ('.' in str(findcomiciss) or str(findcomiciss) == 'infinity'):
+        return 1
+    if len(c_number) == 1:
+        return 3
+    if len(c_number) == 2:
+        return 2
+    return 1
+
 
 def get_findcomiciss(IssueNumber):
     findcomiciss = IssueNumber

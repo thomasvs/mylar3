@@ -318,7 +318,9 @@ def run(dirName, nzbName=None, issueid=None, comversion=None, manual=None, filen
                 file_error = 'file not found||%s' % filename
                 return file_error
             else:
-                if 'Save complete' not in out:
+                if 'Already has ' in out and 'Not overwriting.' in out:
+                    logger.info('%s[COMIC-TAGGER] %s [%s]' % (module, out.strip(), filepath))
+                elif 'Save complete' not in out:
                     unknown_message = out
                     logger.warn('%s[COMIC-TAGGER][UNKNOWN-ERROR-DURING-METATAGGING] %s' % (module, unknown_message))
                     sendnotify('Error - %s' % (unknown_message), filename, module)

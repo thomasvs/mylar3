@@ -2190,18 +2190,40 @@ def issue_find_ids(ComicName, ComicID, pack, IssueNumber, pack_id):
         plist = []
         pack_issues = []
         logger.fdebug('packlist: %s' % packlist)
+        def _add_unique(val):
+            if val not in plist:
+                plist.append(val)
+
         for pl in packlist:
             pl = re.sub('#', '', pl).strip()
+            if not pl:
+                continue
             if '-' in pl:
-                le_range = list(range(int(pack[:pack.find('-')]),int(pack[pack.find('-')+1:])+1))
-                for x in le_range:
-                    if not [y for y in plist if y == x]:
-                        plist.append(int(x))
+                parts = [p.strip() for p in pl.split('-', 1)]
+                try:
+                    start_f = float(parts[0])
+                    end_f = float(parts[1])
+                except ValueError:
+                    continue
+                if '.' in parts[0] and not parts[0].endswith('.0'):
+                    _add_unique(start_f)
+                    start_i = int(start_f) + 1
+                else:
+                    start_i = int(start_f)
+                end_i = int(end_f)
+                if end_i >= start_i:
+                    for x in range(start_i, end_i + 1):
+                        _add_unique(x)
+                if '.' in parts[1] and not parts[1].endswith('.0'):
+                    _add_unique(end_f)
                 #logger.fdebug('plist: %s' % plist)
             else:
                 #logger.fdebug('starting single: %s' % pl)
-                val_pl = float(pl) if '.' in pl else int(pl)
-                if not [x for x in plist if x == val_pl]:
+                try:
+                    val_pl = float(pl) if '.' in pl else int(pl)
+                except ValueError:
+                    continue
+                if val_pl not in plist:
                     #logger.fdebug('single not present')
                     plist.append(val_pl)
             #logger.fdebug('plist:%s' % plist)
@@ -2221,7 +2243,10 @@ def issue_find_ids(ComicName, ComicID, pack, IssueNumber, pack_id):
         tmp_ann = re.sub('[annual/annuals/+]', '', tmp_annuals.lower()).strip()
         tmp_pack = re.sub('[annual/annuals/+]', '', pack.lower()).strip()
         pack_issues_numbers = re.findall(r'\d+', tmp_pack)
-        pack_issues = list(range(int(pack_issues_numbers[0]),int(pack_issues_numbers[1])+1))
+        if len(pack_issues_numbers) >= 2:
+            pack_issues = list(range(int(pack_issues_numbers[0]), int(pack_issues_numbers[1]) + 1))
+        else:
+            pack_issues = [int(n) for n in pack_issues_numbers]
         annualize = True
 
     issues = {}
@@ -2537,9 +2562,25 @@ def arcformat(arc, spanyears, publisher):
 
     return dstloc
 
+def normalize_torrent_hash(torrent_hash_or_uri):
+    """Extract and normalize a 40-char uppercase hex btih hash from a magnet URI or raw hash."""
+    from base64 import b16encode, b32decode
+
+    if not torrent_hash_or_uri:
+        return None
+    raw = str(torrent_hash_or_uri)
+    if 'urn:btih:' in raw:
+        matches = re.findall(r'urn:btih:([\w]{32,40})', raw, flags=re.IGNORECASE)
+        if not matches:
+            return None
+        raw = matches[0]
+    if len(raw) == 32:
+        return b16encode(b32decode(raw.upper())).decode('ascii').upper()
+    return raw.upper()
+
+
 def torrentinfo(issueid=None, torrent_hash=None, download=False, monitor=False):
     #import db
-    from base64 import b16encode, b32decode
 
     #check the status of the issueid to make sure it's in Snatched status and was grabbed via torrent.
     if issueid:
@@ -2548,20 +2589,22 @@ def torrentinfo(issueid=None, torrent_hash=None, download=False, monitor=False):
         if cinfo is None:
             logger.warn('Unable to locate IssueID of : ' + issueid)
             snatch_status = 'MONITOR ERROR'
+            return {'snatch_status': snatch_status}
 
         if cinfo['Status'] != 'Snatched' or cinfo['Hash'] is None:
             logger.warn(cinfo['ComicName'] + ' #' + cinfo['Issue_Number'] + ' is currently in a ' + cinfo['Status'] + ' Status.')
             snatch_status = 'MONITOR ERROR'
+            return {'snatch_status': snatch_status}
 
         torrent_hash = cinfo['Hash']
 
-    logger.fdebug("Working on torrent: " + torrent_hash)
-    if len(torrent_hash) == 32:
-       torrent_hash = b16encode(b32decode(torrent_hash))
+    logger.fdebug("Working on torrent: " + str(torrent_hash))
+    torrent_hash = normalize_torrent_hash(torrent_hash) or ''
 
     if not len(torrent_hash) == 40:
        logger.error("Torrent hash is missing, or an invalid hash value has been passed")
        snatch_status = 'MONITOR ERROR'
+       return {'snatch_status': snatch_status}
     else:
         if mylar.USE_RTORRENT:
             from . import test
@@ -2577,13 +2620,14 @@ def torrentinfo(issueid=None, torrent_hash=None, download=False, monitor=False):
             torrent_info = dp.get_torrent(torrent_hash)
         else:
             snatch_status = 'MONITOR ERROR'
-            return
+            return {'snatch_status': snatch_status}
 
     logger.info('torrent_info: %s' % torrent_info)
 
-    if torrent_info is False or len(torrent_info) == 0:
+    if not torrent_info:
         logger.warn('torrent returned no information. Check logs - aborting auto-snatch at this time.')
         snatch_status = 'MONITOR ERROR'
+        return {'snatch_status': snatch_status}
     else:
         if mylar.USE_DELUGE:
             torrent_status = torrent_info['is_finished']

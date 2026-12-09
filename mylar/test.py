@@ -19,7 +19,6 @@ import re
 import time
 import shutil
 import traceback
-from base64 import b16encode, b32decode
 
 import hashlib, io
 import bencode
@@ -43,10 +42,12 @@ class RTorrent(object):
                                    mylar.CONFIG.RTORRENT_VERIFY,
                                    mylar.CONFIG.RTORRENT_RPC_URL,
                                    mylar.CONFIG.RTORRENT_CA_BUNDLE):
-            logger.error('[ERROR] Could not connect to %s -  exiting' % mylar.CONFIG.RTORRENT_HOST)
-            sys.exit(-1)
+            logger.error('[ERROR] Could not connect to %s - aborting torrent lookup' % mylar.CONFIG.RTORRENT_HOST)
+            self.client = None
 
     def main(self, torrent_hash=None, filepath=None, check=False):
+        if self.client is None:
+            return None
 
         torrent = self.client.find_torrent(torrent_hash)
         if torrent:
@@ -64,10 +65,7 @@ class RTorrent(object):
             loadit = self.client.load_torrent(filepath)
             if loadit:
                 if filepath.startswith('magnet'):
-                    torrent_hash = re.findall("urn:btih:([\w]{32,40})", filepath)[0]
-                    if len(torrent_hash) == 32:
-                        torrent_hash = b16encode(b32decode(torrent_hash)).lower()
-                    torrent_hash = torrent_hash.upper()
+                    torrent_hash = helpers.normalize_torrent_hash(filepath)
                 else:
                     torrent_hash = self.get_the_hash(filepath)
             else:
@@ -76,7 +74,7 @@ class RTorrent(object):
         torrent = self.client.find_torrent(torrent_hash)
         if torrent is None:
             logger.warn('Couldn\'t find torrent with hash: %s' % torrent_hash)
-            sys.exit(-1)
+            return None
 
         torrent_info = self.client.get_torrent(torrent)
         if check:
