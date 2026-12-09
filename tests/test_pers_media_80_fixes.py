@@ -16,34 +16,57 @@ def _init_real_db(db_path: Path):
     conn.executescript(
         """
         CREATE TABLE comics (
-            ComicID TEXT, ComicName TEXT, ComicYear TEXT, ComicLocation TEXT,
-            ComicPublisher TEXT, AlternateSearch TEXT, Corrected_SeriesYear TEXT,
-            Type TEXT, DynamicName TEXT, LastUpdated TEXT
+            ComicID TEXT, ComicName TEXT, ComicSortName TEXT, ComicYear TEXT,
+            DateAdded TEXT, Status TEXT, IncludeExtras INTEGER, Have INTEGER,
+            Total INTEGER, ComicImage TEXT, FirstImageSize INTEGER,
+            ComicPublisher TEXT, PublisherImprint TEXT, ComicLocation TEXT,
+            ComicPublished TEXT, NewPublish TEXT, LatestIssue TEXT,
+            intLatestIssue INT, LatestDate TEXT, Description TEXT,
+            DescriptionEdit TEXT, QUALalt_vers TEXT, QUALtype TEXT,
+            QUALscanner TEXT, QUALquality TEXT, LastUpdated TEXT,
+            AlternateSearch TEXT, UseFuzzy TEXT, ComicVersion TEXT,
+            SortOrder INTEGER, DetailURL TEXT, ForceContinuing INTEGER,
+            ComicName_Filesafe TEXT, AlternateFileName TEXT, ComicImageURL TEXT,
+            ComicImageALTURL TEXT, DynamicComicName TEXT, AllowPacks TEXT,
+            Type TEXT, Corrected_SeriesYear TEXT, Corrected_Type TEXT,
+            TorrentID_32P TEXT, LatestIssueID TEXT, Collects CLOB,
+            IgnoreType INTEGER, AgeRating TEXT, FilesUpdated TEXT,
+            seriesjsonPresent INT, dirlocked INTEGER, cv_removed INTEGER,
+            not_updated_db TEXT
         );
         CREATE TABLE issues (
-            IssueID TEXT, ComicID TEXT, ComicName TEXT, Issue_Number TEXT,
-            IssueDate TEXT, ReleaseDate TEXT, DigitalDate TEXT, Status TEXT,
-            Int_IssueNumber REAL, DateAdded TEXT
+            IssueID TEXT, ComicName TEXT, IssueName TEXT, Issue_Number TEXT,
+            DateAdded TEXT, Status TEXT, Type TEXT, ComicID TEXT,
+            ArtworkURL TEXT, ReleaseDate TEXT, Location TEXT, IssueDate TEXT,
+            DigitalDate TEXT, Int_IssueNumber INT, ComicSize TEXT,
+            AltIssueNumber TEXT, IssueDate_Edit TEXT, ImageURL TEXT,
+            ImageURL_ALT TEXT, forced_file INT, inCacheDIR TEXT
         );
         CREATE TABLE annuals (
-            IssueID TEXT, ComicID TEXT, ComicName TEXT, Issue_Number TEXT,
-            ReleaseComicID TEXT, IssueDate TEXT, ReleaseDate TEXT, Status TEXT,
-            Deleted INTEGER DEFAULT 0
+            IssueID TEXT, Issue_Number TEXT, IssueName TEXT, IssueDate TEXT,
+            Status TEXT, ComicID TEXT, GCDComicID TEXT, Location TEXT,
+            ComicSize TEXT, Int_IssueNumber INT, ComicName TEXT,
+            ReleaseDate TEXT, DigitalDate TEXT, ReleaseComicID TEXT,
+            ReleaseComicName TEXT, IssueDate_Edit TEXT, DateAdded TEXT,
+            Deleted INT DEFAULT 0
         );
         CREATE TABLE readlist (
-            IssueID TEXT, ComicID TEXT, ComicName TEXT, IssueNumber TEXT,
-            StoryArcID TEXT, Status TEXT
+            IssueID TEXT, ComicName TEXT, Issue_Number TEXT, Status TEXT,
+            DateAdded TEXT, Location TEXT, inCacheDir TEXT, SeriesYear TEXT,
+            ComicID TEXT, StatusChange TEXT, IssueDate TEXT
         );
         CREATE TABLE nzblog (
-            ID TEXT, PROVIDER TEXT, IssueID TEXT, NZBName TEXT, AltNZBName TEXT,
-            SARC TEXT, OneOff INTEGER DEFAULT 0
+            IssueID TEXT, NZBName TEXT, SARC TEXT, PROVIDER TEXT,
+            ID TEXT, AltNZBName TEXT, OneOff TEXT
         );
         CREATE TABLE failed (
             ID TEXT, Status TEXT, ComicID TEXT, IssueID TEXT, Provider TEXT,
             ComicName TEXT, Issue_Number TEXT, NZBName TEXT, DateFailed TEXT
         );
         CREATE TABLE snatched (
-            IssueID TEXT, ComicID TEXT, Status TEXT
+            IssueID TEXT, ComicName TEXT, Issue_Number TEXT, Size INTEGER,
+            DateAdded TEXT, Status TEXT, FolderName TEXT, ComicID TEXT,
+            Provider TEXT, Hash TEXT, crc TEXT
         );
         """
     )
@@ -89,7 +112,7 @@ class TestPersMedia80Fixes(unittest.TestCase):
             with patch.object(mylar, "DATA_DIR", str(tmp_path), create=True):
                 myDB = db.DBConnection()
                 myDB.action(
-                    "INSERT INTO comics (ComicID, ComicName, ComicYear, ComicLocation, DynamicName) VALUES (?, ?, ?, ?, ?)",
+                    "INSERT INTO comics (ComicID, ComicName, ComicYear, ComicLocation, DynamicComicName) VALUES (?, ?, ?, ?, ?)",
                     ("100", "Ghost Rider", "2022", str(tmp_path / "library" / "Ghost Rider (2022)"), "ghostrider"),
                 )
                 myDB.action(
@@ -129,7 +152,7 @@ class TestPersMedia80Fixes(unittest.TestCase):
             with patch.object(mylar, "DATA_DIR", str(tmp_path), create=True):
                 myDB = db.DBConnection()
                 myDB.action(
-                    "INSERT INTO comics (ComicID, ComicName, ComicYear, DynamicName) VALUES (?, ?, ?, ?)",
+                    "INSERT INTO comics (ComicID, ComicName, ComicYear, DynamicComicName) VALUES (?, ?, ?, ?)",
                     ("200", "The Lucky Devils", "2025", "theluckydevils"),
                 )
                 myDB.action(
