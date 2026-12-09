@@ -529,6 +529,7 @@ def addComictoDB(comicid, mismatch=None, pullupd=None, imported=None, ogcname=No
                     "Type":               booktype,
                     "Corrected_Type":     comic['Corrected_Type'],
                     "Collects":           issue_list,
+                    "AgeRating":          "Adult",
                     "DateAdded":          helpers.today(),
                     "Status":             "Loading"}
 
