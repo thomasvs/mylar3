@@ -4021,6 +4021,7 @@ def IssueTitleCheck(
     return
 
 def generate_id(nzbprov, link, comicname):
+    nzbid = None
     #logger.fdebug('[type:%s][%s] generate_id - link: %s' % (type(nzbprov), nzbprov, link))
     if type(nzbprov) != str:
         # provider_stat is being passed in - use the type field to get the basics.
@@ -4086,6 +4087,8 @@ def generate_id(nzbprov, link, comicname):
                 ):
                     nzbid = im
                     break
+            if nzbid is None:
+                nzbid = re.sub('.torrent', '', idtmp.name).rstrip() if idtmp.parts else link
         else:
             idpos = idtmp.find('&')
             nzbid = re.sub('id=', '', idtmp[:idpos]).strip()
