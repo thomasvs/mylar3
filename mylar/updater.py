@@ -630,7 +630,7 @@ def upcoming_update(ComicID, ComicName, IssueNumber, IssueDate, forcecheck=None,
                     logger.fdebug('Comic series already up-to-date ... no need to refresh at this time.')
 
                 logger.fdebug('Available to be marked for download - checking...' + adjComicName + ' Issue: ' + str(issuechk['Issue_Number']))
-                logger.fdebug('...Existing status: ' + og_status)
+                logger.fdebug('...Existing status: ' + str(og_status))
                 control = {"IssueID":   issuechk['IssueID']}
                 newValue['IssueID'] = issuechk['IssueID']
                 if og_status == "Snatched":
