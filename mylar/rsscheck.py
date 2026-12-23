@@ -474,6 +474,12 @@ def nzbs(provider=None, forcerss=False):
 
     feedthis = []
 
+    def _normalize_newznab_host(raw_url):
+        cleaned = raw_url.strip().rstrip('/')
+        if cleaned.lower().endswith('/api'):
+            return cleaned[:-4], True
+        return cleaned, False
+
     def _parse_feed(site, url, verify, payload=None):
         logger.fdebug('[RSS] Fetching items from ' + site)
         headers = {'User-Agent':      str(mylar.USER_AGENT)}
@@ -497,6 +503,10 @@ def nzbs(provider=None, forcerss=False):
                     return False
 
         feedme = feedparser.parse(r.content)
+
+        if not getattr(feedme, 'entries', None):
+            logger.fdebug('[RSS] (%s) Feed at %s returned 0 entries.' % (site, url))
+            return 'empty'
 
         feedthis.append({"site": site,
                          "feed": feedme})
@@ -556,36 +566,40 @@ def nzbs(provider=None, forcerss=False):
             (newznabuid, _, newznabcat) = (newznab_host[4] or '').partition('#')
             newznabuid = newznabuid or '1'
             newznabcat = newznabcat or '7030'
+            base_url, is_api_url = _normalize_newznab_host(newznab_host[1])
+            verify_ssl = bool(int(newznab_host[2]))
+            apikey = newznab_host[3].rstrip()
 
             if site[-10:] == '[nzbhydra]':
                 #to allow nzbhydra to do category search by most recent (ie. rss)
-                url = newznab_host[1].rstrip() + '/api'
+                url = base_url + '/api'
                 params = {'t':         'search',
                           'cat':       str(newznabcat),
                           'dl':        '1',
-                          'apikey':    newznab_host[3].rstrip(),
+                          'apikey':    apikey,
                           'num':       '100'}
-                check = _parse_feed(site, url, bool(int(newznab_host[2])), params)
+                check = _parse_feed(site, url, verify_ssl, params)
             else:
-                url = newznab_host[1].rstrip() + '/rss'
-                params = {'t':         str(newznabcat),
-                          'dl':        '1',
-                          'i':         str(newznabuid),
-                          'r':         newznab_host[3].rstrip(),
-                          'num':       '100'}
+                check = 'empty' if is_api_url else None
+                if not is_api_url:
+                    url = base_url + '/rss'
+                    params = {'t':         str(newznabcat),
+                              'dl':        '1',
+                              'i':         str(newznabuid),
+                              'r':         apikey,
+                              'num':       '100'}
+                    check = _parse_feed(site, url, verify_ssl, params)
 
-                check = _parse_feed(site, url, bool(int(newznab_host[2])), params)
-                
                 if check is not True:
-                    logger.fdebug('RSS url returning error code. Attempting to use API to get most recent items in lieu of RSS feed')
-                    url = newznab_host[1].rstrip() + '/api'
+                    logger.fdebug('RSS url returning error or 0 entries. Attempting to use API to get most recent items in lieu of RSS feed')
+                    url = base_url + '/api'
                     params = {'t':         'search',
                               'cat':       str(newznabcat),
                               'dl':        '1',
-                              'apikey':    newznab_host[3].rstrip(),
+                              'apikey':    apikey,
                               'num':       '100'}
-                    
-                    check = _parse_feed(site, url, bool(int(newznab_host[2])), params)
+
+                    check = _parse_feed(site, url, verify_ssl, params)
                 if check == 'disable':
                     helpers.disable_provider(site)
 
