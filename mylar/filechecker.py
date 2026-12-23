@@ -42,6 +42,25 @@ if 'windows' not in platform.system().lower():
     from pwd import getpwnam
     from grp import getgrnam
 
+
+def strip_latin_accents(text):
+    """Strip combining diacritics only after Latin base letters, preserving non-Latin marks."""
+    if not text:
+        return text
+    decomposed = unicodedata.normalize('NFKD', text)
+    out = []
+    prev_is_latin = False
+    for ch in decomposed:
+        if unicodedata.category(ch) == 'Mn':
+            if prev_is_latin:
+                continue
+            out.append(ch)
+        else:
+            prev_is_latin = 'LATIN' in unicodedata.name(ch, '')
+            out.append(ch)
+    return unicodedata.normalize('NFC', ''.join(out))
+
+
 class FileChecker(object):
 
     def __init__(self, dir=None, watchcomic=None, Publisher=None, AlternateSearch=None, manual=None, sarc=None, justparse=None, file=None, pp_mode=False):
@@ -58,8 +77,7 @@ class FileChecker(object):
             #replace variations of unicode dashes with a normal - because this world is f'd up enough to have something like that.
             self.watchcomic = re.sub(r'[\u2014|\u2013|\u2e3a|\u2e3b]', ' - ', self.watchcomic).strip()
             self.watchcomic = re.sub(r'\u2019', " ' ", self.watchcomic).strip()  #replace the \u2019 with a normal ' because again, people are dumb.
-            if type(self.watchcomic) != str:
-                self.watchcomic = unicodedata.normalize('NFKD', self.watchcomic).encode('ASCII', 'ignore')
+            self.watchcomic = strip_latin_accents(self.watchcomic)
         else:
             self.watchcomic = None
 
@@ -1291,7 +1309,7 @@ class FileChecker(object):
             logger.fdebug('Alternate series / issue title: %s [%s]' % (alt_series, alt_issue))
 
         #if the filename is unicoded, it won't match due to the unicode translation. Keep the unicode as well as the decoded.
-        series_name_decoded= unicodedata.normalize('NFKD', series_name)
+        series_name_decoded = strip_latin_accents(series_name)
         og_seriesn = series_name
         #check for annual in title(s) here.
         if not self.justparse and all([mylar.CONFIG.ANNUALS_ON, 'annual' not in self.watchcomic.lower(), 'special' not in self.watchcomic.lower()]):
@@ -1725,6 +1743,7 @@ class FileChecker(object):
                                 spacer+='|'
                             mod_watchcomic = mod_watchcomic[:wd] + spacer + mod_watchcomic[wd+len(wdrm):]
 
+        series_name = strip_latin_accents(series_name)
         series_name = re.sub(r'[\u2014|\u2013|\u2e3a|\u2e3b]', ' - ', series_name)
         series_name = re.sub('\u2019', " ' ", series_name)
         seriesdynamic_handlers_match = [x for x in self.dynamic_handlers if x.lower() in series_name.lower()]
