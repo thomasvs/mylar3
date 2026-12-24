@@ -583,6 +583,7 @@ class PostProcessor(object):
                 manual_arclist = []
                 oneoff_issuelist = []
                 manual_list = []
+                valid_candidates = []
                 for fl in filelist['comiclist']:
                     if all([fl['series_name'] is not None, fl['series_name'] != '']) and mylar.CONFIG.IGNORE_COVERS is True:
                         cvchk = re.sub(r'[\s\s+\_\.]', '', fl['series_name']).lower()
@@ -605,6 +606,7 @@ class PostProcessor(object):
                             logger.warn(f"CRC Check: File {full_filename} failed condition check ({condition_check['quality']}).  Ignoring file.")
                             self._handle_condition_failure(myDB, full_filename)
                             continue
+                        valid_candidates.append((fl, full_filename))
                     else:
                         logger.warn(f"Could not find file {full_filename}.  Skipping condition check.")
 
@@ -1298,13 +1300,20 @@ class PostProcessor(object):
                                                 alts = x['AS_Alt']
                                         alt_listing = [True if x.lower() == dynamic_seriesname else False for x in alts]
 
-                                        if any([cs['DynamicName'] == dynamic_seriesname, alt_listing]) and all([cs['WatchValues']['Type'] != 'TPB', cs['WatchValues']['Type'] != 'GN', cs['WatchValues']['Type'] != 'HC', cs['WatchValues']['Type'] != 'One-Shot']):
-                                            logger.fdebug('name match exact : %s - %s' % (cs['DynamicName'], dynamic_seriesname))
+                                        dynamic_seriesname = self._normalize_latin(dynamic_seriesname).lower()
+                                        cs_dynamicname = self._normalize_latin(cs['DynamicName'] or '').lower()
+                                        name_exact_or_truncated = (
+                                            cs_dynamicname == dynamic_seriesname
+                                            or (len(cs_dynamicname) >= 40 and dynamic_seriesname.startswith(cs_dynamicname))
+                                        )
+                                        explicit_comic_match = self.comicid is not None and str(cs['ComicID']) == str(self.comicid)
+                                        if any([name_exact_or_truncated, alt_listing]) and all([cs['WatchValues']['Type'] != 'TPB', cs['WatchValues']['Type'] != 'GN', cs['WatchValues']['Type'] != 'HC', cs['WatchValues']['Type'] != 'One-Shot']):
+                                            logger.fdebug('name match exact : %s - %s' % (cs_dynamicname, dynamic_seriesname))
                                             test = myDB.selectone('SELECT Comic, DynamicName, Issue, weeknumber, year FROM weekly WHERE ComicID = ? ORDER BY year DESC, CAST(weeknumber AS INTEGER) DESC', [cs['ComicID']]).fetchone()
                                             if test:
                                                 logger.fdebug('test matched to ComicID: %s' % (cs['ComicID']))
                                                 week_comic = test[0]
-                                                week_dynamicname = test[1]
+                                                week_dynamicname = self._normalize_latin(test[1] or '').lower()
                                                 if all([mylar.CONFIG.ANNUALS_ON, 'annual' in week_dynamicname.lower(), 'annual' not in dynamic_seriesname]):
                                                     week_dynamicname = re.sub('2021annual', '', week_dynamicname, flags=re.I).strip()
                                                     week_dynamicname = re.sub('annual', '', week_dynamicname, flags=re.I).strip()
@@ -1315,7 +1324,12 @@ class PostProcessor(object):
                                                 logger.fdebug('week_dynamicname: %s / dynamic_seriesname: %s' % (week_dynamicname,dynamic_seriesname))
                                                 logger.fdebug('week_intissue: %s / fcdigit: %s' % (week_intissue, fcdigit))
                                                 logger.fdebug('last issue for series listed as #%s in week %s, %s' % (week_issue, test[3], test[4]))
-                                                if any([week_dynamicname == dynamic_seriesname, alt_listing]):
+                                                week_name_matches = any([
+                                                    week_dynamicname == dynamic_seriesname,
+                                                    len(week_dynamicname) >= 40 and dynamic_seriesname.startswith(week_dynamicname),
+                                                    alt_listing,
+                                                ])
+                                                if week_name_matches:
                                                     if any(['Present' in cs['ComicPublished'], watch_values['ForceContinuing'] is True]):
                                                         if week_intissue == fcdigit:
                                                             logger.fdebug('Matched exactly on Series Title, IssueNumber, present on the pull.')
@@ -1331,13 +1345,19 @@ class PostProcessor(object):
                                                         #logger.info('mylar.currentyear: %s / mylar.current_weeknumber: %s' % (mylar.CURRENT_YEAR, mylar.CURRENT_WEEKNUMBER))
                                                         # will have to modify the line below to acocmodate when the current year changes and the weeknumber flips back to 0/1.
                                                         # migth need to extend +2 to +4 so that it covers the entire month
-                                                        if (tmp_weekyear == int(mylar.CURRENT_YEAR)) and tmp_weeknumber + 2 >= int(mylar.CURRENT_WEEKNUMBER):
+                                                        if week_intissue == fcdigit or len(watchvals) == 1 or explicit_comic_match:
+                                                            logger.fdebug('Matched weekly series name with single-volume/explicit ComicID or issue match; allowing second_check.')
+                                                            second_check = True
+                                                        elif (tmp_weekyear == int(mylar.CURRENT_YEAR)) and tmp_weeknumber + 2 >= int(mylar.CURRENT_WEEKNUMBER):
                                                             logger.fdebug('%s %s should have current weekly data if this was an ongoing publication.' % (watchmatch['series_name'], watchmatch['justthedigits']))
                                                             second_check = False
                                                         else:
                                                             second_check = True
                                                 else:
                                                     logger.fdebug('%s %s in filename don\'t match up to what\'s in the dB %s %s [%s]' % (watchmatch['series_name'], watchmatch['justthedigits'], week_comic, week_issue, cs['ComicID']))
+                                                    if explicit_comic_match or (len(watchvals) == 1 and 'Present' in cs['ComicPublished']):
+                                                        logger.fdebug('Explicit ComicID or lone ongoing series overrides weekly alias mismatch (%s vs %s).' % (week_dynamicname, dynamic_seriesname))
+                                                        second_check = True
                                             else:
                                                 if any(['Present' not in cs['ComicPublished'], watch_values['ForceContinuing'] is True, helpers.now()[:4] not in cs['ComicPublished']]):
                                                     logger.fdebug('%s %s is not part of an ongoing publication. Bypassing this check and letting the dates verify below' % (watchmatch['series_name'],watchmatch['justthedigits']))
@@ -1413,6 +1433,9 @@ class PostProcessor(object):
                                             cover_year = str(isc['IssueDate'])[:4] if isc['IssueDate'] and isc['IssueDate'] != '0000-00-00' else None
                                             if cover_year and cover_year.isdigit() and int(cover_year) == int(watchmatch['issue_year']):
                                                 logger.fdebug('%s[ISSUE-VERIFY][Issue Year MATCH] Cover IssueDate year %s matches filename year %s' % (module, cover_year, watchmatch['issue_year']))
+                                                datematch = 'True'
+                                            elif cs['WatchValues']['Type'] == 'One-Shot' and str(watch_issueyear).isdigit() and str(watchmatch['issue_year']).isdigit() and abs(int(watch_issueyear) - int(watchmatch['issue_year'])) <= 1:
+                                                logger.fdebug('%s[ISSUE-VERIFY][One-Shot +/-1y MATCH] Issue year %s within 1 year of filename year %s' % (module, watch_issueyear, watchmatch['issue_year']))
                                                 datematch = 'True'
                                             elif issyr is not None:
                                                 if int(issyr) != int(watchmatch['issue_year']):
@@ -2352,6 +2375,8 @@ class PostProcessor(object):
                 #loop through the hits here.
                 annualtype = None
                 issuenumOG = None
+                if len(manual_list) == 0 and len(manual_arclist) == 0 and self.issueid is not None and self.apicall is True and self.nzb_name not in ('Manual Run', 'Manual+Run') and valid_candidates:
+                    self._direct_issue_fallback(myDB, module, valid_candidates, manual_list)
                 if len(manual_list) == 0 and len(manual_arclist) == 0:
                     if self.issueid is not None and self.nzb_name not in ('Manual Run', 'Manual+Run') and len(ppinfo) == 0:
                         logger.warn('%s Direct issueid %s post-processing rejected all files in %s; marking Failed and cleaning staging folder.' % (module, self.issueid, self.nzb_folder))
@@ -3605,6 +3630,129 @@ class PostProcessor(object):
 
         return
 
+    @staticmethod
+    def _normalize_latin(text):
+        strip_fn = getattr(filechecker, 'strip_latin_accents', None)
+        if strip_fn is not None:
+            return strip_fn(text)
+        if not text:
+            return text
+        import unicodedata
+        decomposed = unicodedata.normalize('NFKD', text)
+        out = []
+        prev_is_latin = False
+        for ch in decomposed:
+            if unicodedata.category(ch) == 'Mn':
+                if prev_is_latin:
+                    continue
+                out.append(ch)
+            else:
+                prev_is_latin = 'LATIN' in unicodedata.name(ch, '')
+                out.append(ch)
+        return unicodedata.normalize('NFC', ''.join(out))
+
+    def _direct_issue_fallback(self, myDB, module, valid_candidates, manual_list):
+        """Recover valid direct issueid SABnzbd jobs when FolderCheck heuristics miss, while still rejecting stubs/cover-packs/wrong-year files."""
+        min_comic_bytes = 1024 * 1024  # 1 MiB floor rejects stub files (e.g. 122 KB / 794 KB)
+        cover_pack_min_bytes = 5 * 1024 * 1024
+        annualtype = None
+        isc = myDB.selectone('SELECT * FROM issues WHERE IssueID=?', [str(self.issueid)]).fetchone()
+        if isc is None and mylar.CONFIG.ANNUALS_ON:
+            isc = myDB.selectone('SELECT * FROM annuals WHERE IssueID=? AND NOT Deleted', [str(self.issueid)]).fetchone()
+            if isc is not None:
+                cname_check = str(isc['ComicName'] or '') if 'ComicName' in isc.keys() else ''
+                annualtype = 'Special' if 'Special' in cname_check else 'Annual'
+        if isc is None:
+            return
+        comic = myDB.selectone('SELECT * FROM comics WHERE ComicID=?', [isc['ComicID']]).fetchone()
+        if comic is None:
+            return
+
+        comic_type = comic['Corrected_Type'] if comic['Corrected_Type'] else comic['Type']
+        if annualtype is None and comic_type != 'One-Shot':
+            if 'Annual' in str(comic['ComicName'] or ''):
+                annualtype = 'Annual'
+            elif 'Special' in str(comic['ComicName'] or ''):
+                annualtype = 'Special'
+
+        expected_years = set()
+        for raw_date in (
+            comic['ComicYear'],
+            isc['IssueDate'] if 'IssueDate' in isc.keys() else None,
+            isc['ReleaseDate'] if 'ReleaseDate' in isc.keys() else None,
+            isc['DigitalDate'] if 'DigitalDate' in isc.keys() else None,
+        ):
+            if raw_date and str(raw_date)[:4].isdigit() and str(raw_date)[:4] != '0000':
+                expected_years.add(int(str(raw_date)[:4]))
+
+        fc_helper = filechecker.FileChecker()
+        target_dyn = re.sub(r'[\|\s]', '', self._normalize_latin(
+            fc_helper.dynamic_replace(comic['ComicName'])['mod_seriesname'] or ''
+        ).lower())
+        target_words = {w for w in re.findall(r'[a-z0-9]+', self._normalize_latin(comic['ComicName'] or '').lower()) if len(w) > 2}
+        if comic['AlternateSearch'] and comic['AlternateSearch'] != 'None':
+            for alt in filechecker.FileChecker(AlternateSearch=comic['AlternateSearch']).altcheck().get('AS_Alt', []):
+                target_words.update(w for w in re.findall(r'[a-z0-9]+', self._normalize_latin(alt).lower()) if len(w) > 2)
+
+        best = None
+        best_size = -1
+        for fl, full_filename in valid_candidates:
+            if not os.path.isfile(full_filename):
+                continue
+            fsize = os.path.getsize(full_filename)
+            if fsize < min_comic_bytes:
+                logger.warn('%s[DIRECT-FALLBACK] Rejecting undersized file (%s B < %s B): %s' % (module, fsize, min_comic_bytes, full_filename))
+                continue
+            bname = os.path.basename(full_filename)
+            if re.search(r'(?:\b\d+\s*\.?\s*covers?\b|coveronly|coversonly)', bname, re.I) and fsize < cover_pack_min_bytes:
+                logger.warn('%s[DIRECT-FALLBACK] Rejecting small cover-only pack (%s B): %s' % (module, fsize, full_filename))
+                continue
+            iyr = fl.get('issue_year')
+            if iyr and str(iyr).isdigit() and expected_years:
+                if min(abs(int(iyr) - ey) for ey in expected_years) > 2:
+                    logger.warn('%s[DIRECT-FALLBACK] Rejecting year mismatch (%s vs expected %s): %s' % (module, iyr, sorted(expected_years), full_filename))
+                    continue
+            if comic_type != 'One-Shot' and isc['Int_IssueNumber'] is not None and fl.get('issue_number') is not None:
+                parsed_num = helpers.issue_number_parser(fl['issue_number']).asInt
+                if parsed_num is not None and parsed_num != isc['Int_IssueNumber']:
+                    logger.warn('%s[DIRECT-FALLBACK] Rejecting issue mismatch (%s != %s): %s' % (module, parsed_num, isc['Int_IssueNumber'], full_filename))
+                    continue
+            cand_raw = fl.get('series_name') or bname
+            cand_dyn = re.sub(r'[\|\s]', '', self._normalize_latin(
+                fc_helper.dynamic_replace(cand_raw)['mod_seriesname'] or ''
+            ).lower())
+            cand_words = {w for w in re.findall(r'[a-z0-9]+', self._normalize_latin(cand_raw).lower()) if len(w) > 2}
+            title_ok = (
+                (target_dyn and cand_dyn and (cand_dyn.startswith(target_dyn[:40]) or target_dyn.startswith(cand_dyn[:40])))
+                or bool(target_words & cand_words)
+            )
+            if not title_ok:
+                logger.warn('%s[DIRECT-FALLBACK] Rejecting title mismatch (%s vs %s): %s' % (module, cand_raw, comic['ComicName'], full_filename))
+                continue
+            if fsize > best_size:
+                best_size = fsize
+                best = (fl, full_filename)
+
+        if best is None:
+            return
+        fl, full_filename = best
+        logger.info('%s[DIRECT-FALLBACK] Accepting verified direct issueid=%s file: %s (%s B)' % (module, self.issueid, full_filename, best_size))
+        manual_list.append({
+            'ComicLocation': full_filename,
+            'ComicID': comic['ComicID'],
+            'IssueID': isc['IssueID'],
+            'IssueNumber': isc['Issue_Number'],
+            'AnnualType': annualtype,
+            'ComicName': comic['ComicName'],
+            'AgeRating': comic['AgeRating'],
+            'Series': fl.get('series_name') or comic['ComicName'],
+            'SeriesYear': comic['ComicYear'],
+            'AltSeries': fl.get('alt_series'),
+            'One-Off': False,
+            'ForcedMatch': True,
+        })
+        self.matched = True
+
 class FolderCheck():
 
     def __init__(self):
@@ -3631,8 +3779,12 @@ class FolderCheck():
                 return {'status': 'IN PROGRESS'}
             helpers.job_management(write=True, job='Folder Monitor', current_run=helpers.utctimestamp(), status='Running')
             mylar.MONITOR_STATUS = 'Running'
-            logger.info('%s Checking folder %s for newly snatched downloads' % (self.module, mylar.CONFIG.CHECK_FOLDER))
-            PostProcess = PostProcessor('Manual Run', mylar.CONFIG.CHECK_FOLDER, queue=self.queue)
-            result = PostProcess.Process()
-            logger.info('%s Finished checking for newly snatched downloads' % self.module)
+            mylar.APILOCK = True
+            try:
+                logger.info('%s Checking folder %s for newly snatched downloads' % (self.module, mylar.CONFIG.CHECK_FOLDER))
+                PostProcess = PostProcessor('Manual Run', mylar.CONFIG.CHECK_FOLDER, queue=self.queue)
+                result = PostProcess.Process()
+                logger.info('%s Finished checking for newly snatched downloads' % self.module)
+            finally:
+                mylar.APILOCK = False
             helpers.job_management(write=True, job='Folder Monitor', last_run_completed=helpers.utctimestamp(), status='Waiting')
