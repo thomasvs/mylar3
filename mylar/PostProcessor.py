@@ -3631,8 +3631,12 @@ class FolderCheck():
                 return {'status': 'IN PROGRESS'}
             helpers.job_management(write=True, job='Folder Monitor', current_run=helpers.utctimestamp(), status='Running')
             mylar.MONITOR_STATUS = 'Running'
-            logger.info('%s Checking folder %s for newly snatched downloads' % (self.module, mylar.CONFIG.CHECK_FOLDER))
-            PostProcess = PostProcessor('Manual Run', mylar.CONFIG.CHECK_FOLDER, queue=self.queue)
-            result = PostProcess.Process()
-            logger.info('%s Finished checking for newly snatched downloads' % self.module)
+            mylar.APILOCK = True
+            try:
+                logger.info('%s Checking folder %s for newly snatched downloads' % (self.module, mylar.CONFIG.CHECK_FOLDER))
+                PostProcess = PostProcessor('Manual Run', mylar.CONFIG.CHECK_FOLDER, queue=self.queue)
+                result = PostProcess.Process()
+                logger.info('%s Finished checking for newly snatched downloads' % self.module)
+            finally:
+                mylar.APILOCK = False
             helpers.job_management(write=True, job='Folder Monitor', last_run_completed=helpers.utctimestamp(), status='Waiting')
